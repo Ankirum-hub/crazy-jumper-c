@@ -532,6 +532,7 @@ static int start_crumble(CjWorld *w, int tx0, int ty0, CjEvents *ev, int instant
     ci = w->ncrumbles++;
     c = &w->crumbles[ci];
     memset(c, 0, sizeof *c);
+    c->code = code;
     w->grid[ty0 * w->cols + tx0] = TRAP_GO;
     stack[sp][0] = tx0; stack[sp][1] = ty0; sp++;
     while (sp > 0) {

@@ -23,6 +23,8 @@ void spr_draw(CjSprite *s, double x, double y, CjColor tint);
  * scaled by sx, sy (sx < 0 mirrors it). */
 void spr_draw_ex(CjSprite *s, double x, double y, double angle, double sx, double sy, CjColor tint, int flags);
 /* Draws it stretched to the rectangle (x, y, w, h). */
+/* a piece of the sprite: (u, v) its top-left from the image's top-left, uw x vh logical pixels; centred on (x, y), turned */
+void spr_draw_sub(CjSprite *s, double u, double v, double uw, double vh, double x, double y, double angle, CjColor tint);
 void spr_draw_rect(CjSprite *s, double x, double y, double w, double h, CjColor tint, int flags);
 
 #endif

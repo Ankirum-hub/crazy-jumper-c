@@ -9,6 +9,7 @@
 #include "fx.h"
 #include "input.h"
 #include "level.h"
+#include "render.h"
 #include "save.h"
 #include "world.h"
 
@@ -81,6 +82,7 @@ typedef struct {
     int nav_dir;         /* controller: the direction held, for auto-repeat */
     double nav_t;
     int hover;           /* the control under the mouse pointer (-1 none) */
+    CjCrumbLook crumb[CJ_MAX_CRUMBLES][CJ_MAX_CELLS]; /* the crumbling blocks' looks */
 } CjGame;
 
 /* start: first level id (NULL: L1) */

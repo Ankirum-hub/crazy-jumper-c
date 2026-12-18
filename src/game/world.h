@@ -89,7 +89,7 @@ typedef struct { double x, y; char kind[12]; } CjExit;
 typedef struct { double x, top, base; } CjSpike;
 typedef struct {
     short cells[CJ_MAX_CELLS][2];
-    int n, done;
+    int n, done, code;  /* code: the blocks' tile before they started to go */
     double x0, y0, x1, y1, t;
 } CjCrumble;
 
