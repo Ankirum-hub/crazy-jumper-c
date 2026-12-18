@@ -6,6 +6,7 @@
 #include "test.h"
 
 static CjGame g;
+extern char plat_null_sounds[16][16]; /* the last sounds started, newest first (null platform) */
 static CjRawInput none;
 
 /* one frame with keys held, then one without: a key press */
@@ -192,6 +193,20 @@ int main(void) {
     CHECK(g.overlay == CJ_OV_OPTS);
     press(CJ_K_ESC);
     CHECK(g.overlay == CJ_OV_NONE);
+
+    /* sounds: a jump, a click in the menus, the siren that stops while the game is paused */
+    game_goto(&g, "L1");
+    run(0.3);
+    press(CJ_K_SPACE);
+    CHECK(strcmp(plat_null_sounds[0], "jump") == 0);
+    press(CJ_K_P);
+    press(CJ_K_DOWN);
+    CHECK(strcmp(plat_null_sounds[0], "click") == 0);
+    press(CJ_K_ESC);
+    game_goto(&g, "L2");
+    g.world.player.x = g.world.player.px = 584;
+    game_frame(&g, &none, CJ_DT);
+    CHECK(strcmp(plat_null_sounds[0], "alarm") == 0 && strcmp(plat_null_sounds[1], "grind") == 0 && strcmp(plat_null_sounds[2], "lever") == 0);
 
     /* the save: unknown keys are kept for later versions */
     {

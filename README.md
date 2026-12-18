@@ -32,7 +32,7 @@ ctest --test-dir build
 `-DCJ_VENDOR_SDL=ON` downloads SDL2 and builds it in statically, as the release builds do (no DLL to ship).
 GitHub Actions builds Windows, macOS (universal) and Linux on every pull request.
 
-`./build/CrazyJumper --level L7` starts in a given level (L1 to L10, C1, C2) or screen (title, end); the game starts on the title screen. For checks, `--place 584,436` puts the explorer somewhere, `--screenshot shot.bmp --shot-time 1.5` saves a frame after 1.5 s of idle play, and `--press h@0.2,enter@1` presses keys at those times during it (left, right, up, down, space, enter, esc, p, r, h, o, m).
+`./build/CrazyJumper --level L7` starts in a given level (L1 to L10, C1, C2) or screen (title, end); the game starts on the title screen. For checks, `--place 584,436` puts the explorer somewhere, `--screenshot shot.bmp --shot-time 1.5` saves a frame after 1.5 s of idle play, and `--press h@0.2,enter@1` presses keys at those times during it (left, right, up, down, space, enter, esc, p, r, h, o, m). With `--run-time 4` instead of a screenshot, the game plays live for 4 s with those presses, then quits (`SDL_AUDIODRIVER=disk` records what it plays).
 
 The save (levels cleared, deaths, settings) is `save.txt` in the player's data folder (`%APPDATA%\Anki\CrazyJumper`, `~/Library/Application Support/Anki/CrazyJumper`, `~/.local/share/Anki/CrazyJumper`). It is plain `key value` lines; keys this version does not know are kept, so later content can add its own.
 
@@ -57,3 +57,7 @@ CHROME=/path/to/chrome python3 tools/export_sprites.py <web-game-src-dir> assets
 ```
 
 Each group folder has a `sprites.txt` manifest (`<name> <ox> <oy>`, the offset of the image's top-left corner from the sprite's origin, in game pixels). Tiles are autotiled by a 4-bit neighbour mask (`m0`..`m15`) with 4 variants (`v0`..`v3`).
+
+## Sounds
+
+`tools/export_sounds.py <web-game-src-dir> assets [name...]` records the web game's synthesised sounds (each `SFX.play` alone, in Chrome's OfflineAudioContext) as `assets/sfx/<name>.wav`, mono 16-bit 44.1 kHz, normalised; `assets/sfx/sfx.txt` keeps the gain that brings each back to the web game's level. With no names it records world 1's set. The SDL platform mixes them itself and follows them with the web game's output chain: the volume setting, then a limiter like its DynamicsCompressor.

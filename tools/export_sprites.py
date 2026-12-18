@@ -23,9 +23,10 @@ FILES = ['levels.js', 'core.js', 'art.js', 'desert.js', 'sea.js', 'ship.js', 'to
          'light.js', 'hdr.js', 'world2.js', 'oil.js', 'well.js', 'riddle.js', 'game.js']
 
 
-def page_html(src):
+def page_html(src, jobs_file='sprite_jobs.js'):
+    """The web game in one page, with a jobs script appended inside its scope."""
     read = lambda n: open(os.path.join(src, n), encoding='utf-8').read()
-    jobs = open(os.path.join(HERE, 'sprite_jobs.js'), encoding='utf-8').read()
+    jobs = open(os.path.join(HERE, jobs_file), encoding='utf-8').read()
     script = '(() => {\n"use strict";\n' + '\n'.join(read(n) for n in FILES) + '\n' + jobs + '\n})();'
     return (read('template.html').replace('/*FONTS*/', read('fonts.css')).replace('/*STYLE*/', read('style.css'))
             .replace('/*FAVICON*/', read('favicon.txt').strip()).replace('/*SCRIPT*/', script))
@@ -66,4 +67,5 @@ async def main():
         await browser.close()
 
 
-asyncio.run(main())
+if __name__ == '__main__':
+    asyncio.run(main())
