@@ -7,6 +7,7 @@
 #include "draw.h"
 #include "explorer.h"
 #include "foes.h"
+#include "sfx.h"
 #include "sprite.h"
 
 #define PIPE_X 618
@@ -57,6 +58,7 @@ void finale_start(CjFinale *f, const CjWorld *w) {
     f->by = w->has_boss ? w->boss.y : 272;
     f->walk = w->has_boss ? w->boss.dist / 44 * CJ_PI : 0;
     f->cage_x = w->cage_x; f->cage_y = f->cage_y0 = w->cage_y;
+    sfx_play("valve");
 }
 
 static CjParticle *dot(CjFx *fx, double x, double y, double vx, double vy, double life, double size, CjColor c) {
@@ -82,7 +84,9 @@ void finale_update(CjFinale *f, CjWorld *w, CjFx *fx, double dt) {
             f->carry_vy += PHYS_G * PHYS_FALL_MULT * dt;
             p->y = p->py = fmin(f->carry_fl - p->h, p->y + f->carry_vy * dt);
         }
+        if (c0 < CARRY_LIFT * 0.5 && f->carry_t >= CARRY_LIFT * 0.5) sfx_play("boing");
         if (c0 < CARRY_PECK && f->carry_t >= CARRY_PECK) { /* she kisses his cheek, he goes red */
+            sfx_play("kiss");
             double hx = p->x + p->w / 2 + f->carry_face * 6, hy = p->y + 6;
             f->blush = KISS_BLUSH;
             for (i = 0; i < 8; i++) heart(fx, hx + (cj_rand() - 0.5) * 16, hy, (cj_rand() - 0.5) * 50, -50 - cj_rand() * 40, 1.4, 3 + cj_rand() * 3);
@@ -93,7 +97,15 @@ void finale_update(CjFinale *f, CjWorld *w, CjFx *fx, double dt) {
     }
     f->t += dt;
     f->spin += dt * (f->t < 0.7 ? 16 : 16 * fmax(0, 1 - (f->t - 0.7) / 0.8));
+    if (AT(FIN_FLOW)) sfx_play("gurgle");
+    if (AT(FIN_POUR0)) sfx_play("pour");
+    if (AT(FIN_MELT0)) sfx_play("scream");
+    if (AT(FIN_MELT0 + 0.5)) sfx_play("fizz");
+    if (AT(FIN_DROP0) && w->has_cage) sfx_play("chain");
+    if (AT(FIN_DROP1) && w->has_cage) sfx_play("clunk");
+    if (AT(FIN_OPEN0) && w->has_cage) sfx_play("creak");
     if (AT(FIN_BURST)) {
+        sfx_play("burst");
         f->shake = 5;
         for (i = 0; i < 16; i++)
             dot(fx, f->burst_x + (cj_rand() - 0.5) * 16, PIPE_Y + 8, (cj_rand() - 0.5) * 220, -40 + cj_rand() * 160, 0.6 + cj_rand() * 0.4, 1.2 + cj_rand() * 1.4, 0xaae1fff2);
@@ -117,6 +129,7 @@ void finale_update(CjFinale *f, CjWorld *w, CjFx *fx, double dt) {
         if (AT(FIN_DROP1)) fx_dust(fx, f->cage_x + 20, 462, 10, 50, 0xf0d7beff);
         if (AT(FIN_OUT)) {
             f->freed = 1;
+            sfx_play("free");
             w->has_princess = 1; w->princess_x = f->cage_x + 4; w->princess_y = 432;
             for (i = 0; i < 8; i++) heart(fx, f->cage_x + 20 + (cj_rand() - 0.5) * 24, 430, 0, -40 - cj_rand() * 30, 1.6, 4 + cj_rand() * 3);
         }
@@ -126,7 +139,7 @@ void finale_update(CjFinale *f, CjWorld *w, CjFx *fx, double dt) {
         f->pr_wait += dt;
         if (!f->pr_cry && f->pr_wait > CRY_AFTER) { f->pr_cry = 1; f->pr_sob = 0; } /* he has not come to her: she bursts into tears */
         if (f->pr_cry) {
-            if ((f->pr_sob -= dt) <= 0) f->pr_sob = 1.5;
+            if ((f->pr_sob -= dt) <= 0) { f->pr_sob = 1.5; sfx_play("sob"); }
             if (cj_rand() < dt * 9) {
                 int s;
                 for (s = -1; s <= 1; s += 2) {

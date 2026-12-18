@@ -8,6 +8,7 @@
 #include "draw.h"
 #include "menu.h"
 #include "render.h"
+#include "sfx.h"
 #include "sprite.h"
 
 #define TOAST_TIME 2.6f
@@ -66,6 +67,7 @@ int game_goto(CjGame *g, const char *level) {
     vis_reset(&g->vis);
     fx_clear(&g->fx);
     g->count = 0; g->alarm_eek = g->alarm_suited = g->bunker_shut = 0;
+    sfx_stop_alarm();
     memset(&g->fin, 0, sizeof g->fin);
     g->state = CJ_GS_PLAY;
     g->state_t = 0;
@@ -103,6 +105,8 @@ void game_init(CjGame *g, const char *start) {
     g->font_text.fallback = &g->font_display; /* its arrows */
     fx_set_font(&g->font_display);
     g->hover = -1;
+    sfx_init();
+    sfx_settings(g->save.muted, g->save.volume);
     game_goto(g, start && *start ? start : "title");
 }
 
@@ -125,6 +129,8 @@ static void die(CjGame *g, const CjEvent *e) {
     g->state_t = 0;
     g->save.deaths++;
     game_persist(g);
+    sfx_stop_alarm();
+    sfx_play("die");
     if (g->save.rumble) plat_rumble(0.9f, 0.7f, 320);
     for (i = 0; i < 26; i++) {
         double a = cj_rand() * CJ_TAU, v = 80 + cj_rand() * 230;
@@ -146,6 +152,10 @@ static void start_countdown(CjGame *g, const CjEvent *e) {
     fx_sparks(&g->fx, e->x, e->y - 20, 12, RED, 2, 160, 0.4);
     text_part(g, "!", p->x + p->w / 2 + 2, p->y - 12, -50, 0.8, 26, 0xff3b3bff);
     g->count = (int)ceil(ALARM_TIME);
+    sfx_play("lever");
+    sfx_play("grind");
+    sfx_alarm(0);
+    if (g->save.rumble) plat_rumble(0.25f, 0.5f, 220);
 }
 
 /* the ghost goes "!" and gets into its hazmat suit; the bunker comes up out of the ground */
@@ -159,20 +169,24 @@ static void alarm_tick(CjGame *g, double dt) {
     }
     if (!g->alarm_suited && t >= 0.7) {
         g->alarm_suited = 1;
+        sfx_play("suitup");
         for (i = 0; i < w->nghosts; i++) {
             CjParticle *q;
             fx_dust(&g->fx, w->ghosts[i].x + 16, w->ghosts[i].y + 17, 12, 20, 0xffffffff);
             if ((q = fx_spawn(&g->fx, FX_RING, w->ghosts[i].x + 16, w->ghosts[i].y + 17)) != NULL) { q->size = 30; q->life = 0.35; q->color = 0xffe14aff; }
         }
     }
+    sfx_alarm(t); /* (again after a pause) */
     n = (int)ceil(ALARM_TIME - t);
-    if (n != g->count) g->count = n;
+    if (n != g->count) { g->count = n; if (g->save.rumble) plat_rumble(0.15f, 0.25f, 90); }
     if (w->has_bunker && t < 0.5 && cj_rand() < dt * 40) {
         CjParticle *q = fx_spawn(&g->fx, FX_DUST, w->bunker_x - 6 + cj_rand() * 38, w->bunker_y + 31);
         if (q) { q->vx = (cj_rand() - 0.5) * 60; q->vy = -10 - cj_rand() * 25; q->drag = 3; q->life = 0.5; q->size = 2.5 + cj_rand() * 2; q->color = 0xe6dccdff; }
     }
     if (w->has_bunker && !g->bunker_shut && t >= 0.5) {
         g->bunker_shut = 1;
+        sfx_play("clunk");
+        if (g->save.rumble) plat_rumble(0.5f, 0.3f, 140);
         g->shake = fmax(g->shake, 2);
         fx_dust(&g->fx, w->bunker_x + 13, w->bunker_y + 31, 10, 40, 0xe6dccdff);
     }
@@ -184,6 +198,8 @@ static void on_thrust(CjGame *g, const CjEvent *e) {
     CjParticle *q;
     int i;
     g->shake = fmax(g->shake, 6);
+    sfx_play("thrust");
+    if (g->save.rumble) plat_rumble(0.75f, 0.6f, 260);
     fx_sparks(&g->fx, e->x, e->y, 18, COLS, 3, 260, 0.45);
     if ((q = fx_spawn(&g->fx, FX_RING, e->x, e->y)) != NULL) { q->size = 56; q->life = 0.4; q->color = 0xffffffff; }
     for (i = 0; i < 5; i++) {
@@ -200,6 +216,7 @@ static void on_exit(CjGame *g, const CjEvent *e) {
         CjParticle *r;
         save_set_done(&g->save, g->level_id);
         game_persist(g);
+        sfx_play("exit");
         if (g->save.rumble) plat_rumble(0, 0.4f, 120);
         fx_sparks(&g->fx, e->x, e->y, 30, SPARKS, 4, 200, 0.8);
         if ((r = fx_spawn(&g->fx, FX_RING, e->x, e->y)) != NULL) { r->size = 60; r->life = 0.5; r->color = 0xffe9a0ff; }
@@ -211,6 +228,7 @@ static void on_exit(CjGame *g, const CjEvent *e) {
         /* level 4's red path: the purple cemetery; level 7's wrong exit: the green one; "fail": back to level 5 */
         next = strcmp(e->kind, "lose") == 0 ? "C1" : strcmp(e->kind, "bad") == 0 ? "C2" : "L5";
         snprintf(g->frozen_kind, sizeof g->frozen_kind, "%s", e->kind);
+        sfx_play("fail");
         g->frozen_t = 0;
         g->state = CJ_GS_FROZEN;
     }
@@ -295,24 +313,34 @@ static void step(CjGame *g, double dt) {
         for (i = 0; i < ev.n; i++) {
             const CjEvent *e = &ev.ev[i];
             const CjPlayer *p = &g->world.player;
-            if (e->type == CJ_EV_JUMP) { vis_jump(&g->vis); fx_dust(&g->fx, p->x + p->w / 2, p->y + p->h, 5, 10, 0); }
+            if (e->type == CJ_EV_JUMP) { vis_jump(&g->vis); fx_dust(&g->fx, p->x + p->w / 2, p->y + p->h, 5, 10, 0); sfx_play("jump"); }
             else if (e->type == CJ_EV_LAND) {
                 double k = fmin(1, e->v / PHYS_MAX_FALL);
                 vis_land(&g->vis, e->v);
-                if (k > 0.25) fx_dust(&g->fx, p->x + p->w / 2, p->y + p->h, 3 + (int)floor(9 * k + 0.5), 18, 0);
-            } else if (e->type == CJ_EV_BONK) { vis_bonk(&g->vis); fx_dust(&g->fx, p->x + p->w / 2, p->y, 3, 8, 0); }
+                if (k > 0.25) { fx_dust(&g->fx, p->x + p->w / 2, p->y + p->h, 3 + (int)floor(9 * k + 0.5), 18, 0); sfx_play_k("land", k); }
+                if (k > 0.6 && g->save.rumble) plat_rumble(0.15f, 0.3f, 70);
+            } else if (e->type == CJ_EV_BONK) { vis_bonk(&g->vis); fx_dust(&g->fx, p->x + p->w / 2, p->y, 3, 8, 0); sfx_play("bonk"); }
             else if (e->type == CJ_EV_RICOCHET) {
                 static const CjColor C[] = {0xffd08aff, 0xff8a3aff};
                 fx_sparks(&g->fx, e->x, e->y, 6, C, 2, 120, 0.3);
-            } else if (e->type == CJ_EV_STOMP) { g->shake = fmax(g->shake, 2.6); fx_dust(&g->fx, e->x, e->y, 7, 30, 0xf0d7beff); }
-            else if (e->type == CJ_EV_GROWL) g->shake = fmax(g->shake, 2);
+            } else if (e->type == CJ_EV_STOMP) {
+                g->shake = fmax(g->shake, 2.6); fx_dust(&g->fx, e->x, e->y, 7, 30, 0xf0d7beff); sfx_play("stomp");
+                if (g->save.rumble) plat_rumble(0.18f, 0, 90);
+            } else if (e->type == CJ_EV_GROWL) {
+                g->shake = fmax(g->shake, 2); sfx_play("growl");
+                if (g->save.rumble) plat_rumble(0.35f, 0.1f, 420);
+            }
+            else if (e->type == CJ_EV_LAUGH) sfx_play("evil");
+            else if (e->type == CJ_EV_BAT_WAKE) { sfx_play("flap"); sfx_play("screech"); }
+            else if (e->type == CJ_EV_BAT_WARN) sfx_play("screech");
+            else if (e->type == CJ_EV_BAT_DIVE) { sfx_play("swoosh"); sfx_play("flap"); }
             else if (e->type == CJ_EV_THRUST) on_thrust(g, e);
             else if (e->type == CJ_EV_LEVER) start_countdown(g, e);
-            else if (e->type == CJ_EV_VALVE) finale_start(&g->fin, &g->world);
-            /* the bats' cries, the laugh: sounds (step 5) */
+            else if (e->type == CJ_EV_VALVE) { finale_start(&g->fin, &g->world); if (g->save.rumble) plat_rumble(0.4f, 0.3f, 200); }
             if (e->type == CJ_EV_PRINCESS) { /* the rescue: he sweeps her up (then world 2's story, not in the prototype) */
                 save_set_done(&g->save, "L10");
                 game_persist(g);
+                sfx_play("win");
                 finale_carry(&g->fin, &g->world, &g->fx);
                 g->state = CJ_GS_ENDING;
                 g->state_t = 0;
@@ -359,7 +387,8 @@ void game_frame(CjGame *g, const CjRawInput *raw, double dt) {
         g->save.fullscreen = plat_fullscreen();
         game_persist(g);
     }
-    if (!menu_frame(g, dt)) { /* a panel holds the game */
+    if (!menu_frame(g, dt)) { /* a panel holds the game (the siren stops, and starts again where it was) */
+        sfx_stop_alarm();
         g->acc = 0;
         input_take(&g->input);
         return;

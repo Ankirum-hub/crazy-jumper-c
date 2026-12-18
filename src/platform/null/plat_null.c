@@ -64,3 +64,27 @@ static int fullscreen;
 void plat_set_fullscreen(int on) { fullscreen = on; }
 int plat_fullscreen(void) { return fullscreen; }
 void plat_rumble(float strong, float weak, int ms) { (void)strong; (void)weak; (void)ms; }
+
+/* sounds: nothing is heard; the last sounds started are kept for the tests */
+char plat_null_sounds[16][16];
+int plat_null_nsounds;
+static char sound_names[128][16];
+static int nsound_names;
+int plat_sound(const char *name) {
+    int i;
+    for (i = 0; i < nsound_names; i++) if (strcmp(sound_names[i], name) == 0) return i;
+    if (nsound_names >= 128) return -1;
+    snprintf(sound_names[nsound_names], sizeof sound_names[0], "%s", name);
+    return nsound_names++;
+}
+int plat_sound_play(int sound, float gain, float offset) {
+    (void)gain; (void)offset;
+    if (sound < 0 || sound >= nsound_names) return -1;
+    memmove(plat_null_sounds[1], plat_null_sounds[0], sizeof plat_null_sounds - sizeof plat_null_sounds[0]);
+    snprintf(plat_null_sounds[0], sizeof plat_null_sounds[0], "%s", sound_names[sound]);
+    if (plat_null_nsounds < 16) plat_null_nsounds++;
+    return sound;
+}
+void plat_sound_stop(int voice) { (void)voice; }
+int plat_sound_playing(int voice) { return voice >= 0; } /* nothing ends: sounds last for ever here */
+void plat_sound_volume(float gain) { (void)gain; }

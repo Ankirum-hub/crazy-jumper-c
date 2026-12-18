@@ -48,6 +48,15 @@ long plat_read_asset(const char *path, char **out);
 long plat_load_save(char **out);
 int  plat_store_save(const char *data, long n);
 
+/* Sounds: assets/sfx/<name>.wav (mono 16-bit). Returns a handle >= 0, or -1. */
+int  plat_sound(const char *name);
+/* Starts a sound at gain (1: as recorded), offset seconds into it. Returns a voice id >= 0, or -1. */
+int  plat_sound_play(int sound, float gain, float offset);
+void plat_sound_stop(int voice);
+int  plat_sound_playing(int voice);
+/* The gain over every sound (the web game's output gain); a limiter follows it, as in the web game. */
+void plat_sound_volume(float gain);
+
 /* Window and controller. */
 void plat_set_fullscreen(int on);
 int  plat_fullscreen(void);

@@ -262,6 +262,124 @@ int plat_store_save(const char *data, long n) {
 
 static void toggle_fullscreen(void) { plat_set_fullscreen(!plat_fullscreen()); }
 
+/* ---- sound: a small mixer of its own (no SDL_mixer), mono voices at 44.1 kHz, then the web game's output chain:
+   a gain (the volume) and a DynamicsCompressor (threshold -10 dB, ratio 12, attack 2 ms, release 150 ms, with
+   its automatic make-up gain) ---- */
+#define MAX_SOUNDS 128
+#define MAX_VOICES 32
+#define AUDIO_RATE 44100
+
+static SDL_AudioDeviceID audio_dev;
+static struct { char name[32]; float *data; int len; } sounds[MAX_SOUNDS];
+static int sound_count;
+static struct { int sound, pos, gen, on; float gain; } voices[MAX_VOICES];
+static float master_gain = 1.125f, lim_env;
+
+static void audio_callback(void *user, Uint8 *stream, int bytes) {
+    static const float THR = 0.316228f, RATIO = 12, MAKEUP = 1.8838f;
+    float *out = (float *)stream;
+    int frames = bytes / (int)(2 * sizeof(float)), i, v;
+    const float att = 0.98872f, rel = 0.99985f; /* exp(-1 / (time x rate)) */
+    (void)user;
+    for (i = 0; i < frames; i++) {
+        float x = 0, d, g = 1;
+        for (v = 0; v < MAX_VOICES; v++) {
+            if (!voices[v].on) continue;
+            x += sounds[voices[v].sound].data[voices[v].pos] * voices[v].gain;
+            if (++voices[v].pos >= sounds[voices[v].sound].len) voices[v].on = 0;
+        }
+        x *= master_gain;
+        d = fabsf(x);
+        lim_env = d > lim_env ? att * lim_env + (1 - att) * d : rel * lim_env + (1 - rel) * d;
+        if (lim_env > THR) g = THR * powf(lim_env / THR, 1 / RATIO) / lim_env;
+        x *= g * MAKEUP;
+        if (x > 1) x = 1;
+        if (x < -1) x = -1;
+        out[i * 2] = out[i * 2 + 1] = x;
+    }
+}
+
+static void open_audio(void) {
+    SDL_AudioSpec want, have;
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) { SDL_Log("audio: %s", SDL_GetError()); return; } /* no sound card: a silent game */
+    SDL_zero(want);
+    want.freq = AUDIO_RATE; want.format = AUDIO_F32SYS; want.channels = 2; want.samples = 1024;
+    want.callback = audio_callback;
+    audio_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0); /* SDL converts to the device's own format */
+    if (!audio_dev) { SDL_Log("audio: %s", SDL_GetError()); return; }
+    SDL_PauseAudioDevice(audio_dev, 0);
+}
+
+int plat_sound(const char *name) {
+    char path[1200];
+    SDL_AudioSpec spec;
+    Uint8 *buf;
+    Uint32 len;
+    SDL_AudioCVT cvt;
+    int i;
+    for (i = 0; i < sound_count; i++)
+        if (strcmp(sounds[i].name, name) == 0) return sounds[i].data ? i : -1;
+    if (!audio_dev || sound_count >= MAX_SOUNDS) return -1;
+    i = sound_count++;
+    snprintf(sounds[i].name, sizeof sounds[i].name, "%s", name);
+    snprintf(path, sizeof path, "%ssfx/%s.wav", assets_dir, name);
+    if (!SDL_LoadWAV(path, &spec, &buf, &len)) { SDL_Log("sound %s: %s", path, SDL_GetError()); return -1; }
+    if (SDL_BuildAudioCVT(&cvt, spec.format, spec.channels, spec.freq, AUDIO_F32SYS, 1, AUDIO_RATE) < 0) { SDL_FreeWAV(buf); return -1; }
+    cvt.len = (int)len;
+    cvt.buf = (Uint8 *)SDL_malloc((size_t)len * (size_t)cvt.len_mult);
+    if (!cvt.buf) { SDL_FreeWAV(buf); return -1; }
+    SDL_memcpy(cvt.buf, buf, len);
+    SDL_FreeWAV(buf);
+    if (cvt.needed && SDL_ConvertAudio(&cvt) < 0) { SDL_free(cvt.buf); return -1; }
+    sounds[i].data = (float *)cvt.buf;
+    sounds[i].len = (cvt.needed ? cvt.len_cvt : cvt.len) / (int)sizeof(float);
+    return sounds[i].len > 0 ? i : -1;
+}
+
+int plat_sound_play(int sound, float gain, float offset) {
+    int v, pick = -1, start;
+    if (!audio_dev || sound < 0 || sound >= sound_count || !sounds[sound].data) return -1;
+    start = (int)(offset * AUDIO_RATE);
+    if (start >= sounds[sound].len) return -1;
+    SDL_LockAudioDevice(audio_dev);
+    for (v = 0; v < MAX_VOICES; v++) if (!voices[v].on) { pick = v; break; }
+    if (pick < 0) { /* all busy: the one nearest its end makes room */
+        int best = -1;
+        for (v = 0; v < MAX_VOICES; v++) {
+            int left = sounds[voices[v].sound].len - voices[v].pos;
+            if (pick < 0 || left < best) { best = left; pick = v; }
+        }
+    }
+    voices[pick].sound = sound; voices[pick].pos = start; voices[pick].gain = gain; voices[pick].on = 1;
+    voices[pick].gen = (voices[pick].gen + 1) & 0xffff;
+    SDL_UnlockAudioDevice(audio_dev);
+    return pick | (voices[pick].gen << 8);
+}
+
+static int voice_slot(int id) {
+    int v = id & 0xff;
+    return id >= 0 && v < MAX_VOICES && voices[v].gen == ((id >> 8) & 0xffff) ? v : -1;
+}
+
+void plat_sound_stop(int id) {
+    int v;
+    if (!audio_dev) return;
+    SDL_LockAudioDevice(audio_dev);
+    if ((v = voice_slot(id)) >= 0) voices[v].on = 0;
+    SDL_UnlockAudioDevice(audio_dev);
+}
+
+int plat_sound_playing(int id) {
+    int v = voice_slot(id);
+    return v >= 0 && voices[v].on;
+}
+
+void plat_sound_volume(float gain) {
+    if (audio_dev) SDL_LockAudioDevice(audio_dev);
+    master_gain = gain;
+    if (audio_dev) SDL_UnlockAudioDevice(audio_dev);
+}
+
 /* --press: the keys held during the frame [t, t + dt) */
 static uint32_t script_keys(const char *script, double t, double dt) {
     static const struct { const char *name; uint32_t bit; } K[] = {
@@ -288,8 +406,9 @@ int main(int argc, char **argv) {
     SDL_DisplayMode dm;
     int scale = 1, shot_frames = 0;
     const char *shot = NULL, *level = NULL, *presses = NULL;
-    double shot_time = 0, place_x = -1, place_y = -1;
+    double shot_time = 0, place_x = -1, place_y = -1, run_time = 0, live_t = 0;
     Uint64 last, freq;
+    double dt_prev = 1.0 / 60;
     float mouse_x = -99, mouse_y = -99;
     int mouse_in = 0, mouse_down = 0;
     int i;
@@ -299,6 +418,7 @@ int main(int argc, char **argv) {
         if (strcmp(argv[i], "--level") == 0) level = argv[i + 1];      /* start in this level (L1..L10, C1, C2) */
         if (strcmp(argv[i], "--shot-time") == 0) shot_time = atof(argv[i + 1]); /* play that many seconds first */
         if (strcmp(argv[i], "--place") == 0) sscanf(argv[i + 1], "%lf,%lf", &place_x, &place_y); /* put him there */
+        if (strcmp(argv[i], "--run-time") == 0) run_time = atof(argv[i + 1]); /* play live for that long, then quit (with --press: sound checks) */
         if (strcmp(argv[i], "--press") == 0) presses = argv[i + 1]; /* keys pressed during --shot-time: "enter@0.5,o@2" */
     }
 
@@ -324,6 +444,7 @@ int main(int argc, char **argv) {
     SDL_RenderSetLogicalSize(renderer, CJ_W, CJ_H); /* 4:3 with black bars, sprites keep their full resolution */
 
     open_first_pad();
+    if (!shot) open_audio(); /* the captures stay silent */
     game_init(&game, level);
     if (place_x >= 0) {
         game.world.player.x = game.world.player.px = place_x;
@@ -387,6 +508,7 @@ int main(int argc, char **argv) {
         }
         raw.mouse_x = mouse_x; raw.mouse_y = mouse_y; raw.mouse_in = mouse_in; raw.mouse_down = mouse_down;
         raw.keys = read_keys();
+        if (presses && !shot) raw.keys |= script_keys(presses, live_t, dt_prev);
         read_pad(&raw);
 
         now = SDL_GetPerformanceCounter();
@@ -397,6 +519,9 @@ int main(int argc, char **argv) {
             dt = (double)(now - last) / (double)freq;
         }
         last = now;
+        dt_prev = dt;
+        live_t += dt;
+        if (run_time > 0 && live_t >= run_time) game.quit = 1;
 
         game_frame(&game, &raw, dt);
         SDL_ShowCursor(input_cursor_visible(&game.input) ? SDL_ENABLE : SDL_DISABLE);
@@ -415,6 +540,7 @@ int main(int argc, char **argv) {
         SDL_RenderPresent(renderer);
     }
 
+    if (audio_dev) SDL_CloseAudioDevice(audio_dev);
     if (pad) SDL_GameControllerClose(pad);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);

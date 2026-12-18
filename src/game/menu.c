@@ -6,6 +6,7 @@
 
 #include "cj.h"
 #include "draw.h"
+#include "sfx.h"
 #include "sprite.h"
 #include "ui.h"
 
@@ -105,6 +106,7 @@ static void close_opts(CjGame *g) {
 }
 
 static void dialog_next(CjGame *g) {
+    sfx_play("click");
     if (g->page + 1 < g->npages) { g->page++; return; }
     g->overlay = CJ_OV_NONE;
     if (strcmp(g->after_dialog, "pause") == 0) { g->overlay = CJ_OV_PAUSE; g->ov_focus = 2; }
@@ -115,7 +117,9 @@ static void dialog_next(CjGame *g) {
 
 static void go_select(CjGame *g) { if (!g->iris.phase && g->screen != CJ_SC_SELECT) game_go(g, "select", 0, 0, -1, -1); }
 
-static void toggle_mute(CjGame *g) { g->save.muted = !g->save.muted; game_persist(g); }
+static void apply_sound(CjGame *g) { sfx_settings(g->save.muted, g->save.volume); game_persist(g); }
+
+static void toggle_mute(CjGame *g) { g->save.muted = !g->save.muted; apply_sound(g); }
 
 /* the buttons of the title and end screens, from the level file, in screen order */
 typedef struct { double x, y, w, h; const char *label, *action; } Btn;
@@ -139,6 +143,7 @@ static int screen_buttons(const CjGame *g, Btn *out, int max) {
 }
 
 static void act(CjGame *g, const char *a) {
+    sfx_play("click");
     if (strcmp(a, "play") == 0) menu_dialog(g, STORY, 3, "L1");
     else if (strcmp(a, "speedrun") == 0) menu_dialog(g, LOCKED_RUN, 1, NULL);   /* opens once world 2 is in */
     else if (strcmp(a, "wardrobe") == 0) menu_dialog(g, LOCKED_LOOK, 1, NULL);
@@ -169,6 +174,7 @@ static void select_nav(CjGame *g, int dir) { /* selectKey: 0 left, 1 right, 2 up
     else if (dir == 0) f = f < 10 ? (f % 5 == 0 ? f : f - 1) : f;
     else if (dir == 3) f = f < 5 ? f + 5 : 11;
     else f = f >= 5 && f < 10 ? f - 5 : f == 11 ? 5 : f;
+    if (f != g->focus) sfx_play("click");
     g->focus = f;
 }
 
@@ -389,6 +395,7 @@ static int panel(CjGame *g, Ctl *ctl, int draw) {
 }
 
 static void panel_act(CjGame *g, int id) {
+    if (id != C_OK) sfx_play("click"); /* (the message's button clicks in dialog_next) */
     switch (id) {
     case C_OK: dialog_next(g); break;
     case C_RESUME: g->overlay = CJ_OV_NONE; break;
@@ -404,11 +411,11 @@ static void panel_act(CjGame *g, int id) {
         g->save.rumble = id == C_RUM_ON; game_persist(g);
         if (id == C_RUM_ON) plat_rumble(0.4f, 0.6f, 160); /* a taste of it */
         break;
-    case C_SND_ON: case C_SND_OFF: g->save.muted = id == C_SND_OFF; game_persist(g); break;
+    case C_SND_ON: case C_SND_OFF: g->save.muted = id == C_SND_OFF; apply_sound(g); break;
     case C_VOL_DOWN: case C_VOL_UP: {
         int v = g->save.volume + (id == C_VOL_UP ? 5 : -5);
         g->save.volume = v < 0 ? 0 : v > 100 ? 100 : v;
-        game_persist(g);
+        apply_sound(g);
         break;
     }
     case C_BACK: close_opts(g); break;
@@ -434,7 +441,7 @@ static void panel_nav(CjGame *g, const Ctl *ctl, int n, int dir) {
         d = dir < 2 ? fabs(dx) + fabs(dy) * 2 : fabs(dy) + fabs(dx) * 0.6;
         if (d < best) { best = d; pick = i; }
     }
-    if (pick >= 0) g->ov_focus = pick;
+    if (pick >= 0) { g->ov_focus = pick; sfx_play("click"); }
 }
 
 /* ---------- input ---------- */
@@ -566,7 +573,7 @@ int menu_frame(CjGame *g, double dt) {
     {   /* the title and end screens: he runs about; the buttons by mouse, controller or Enter */
         Btn b[8];
         int n = screen_buttons(g, b, 8), i;
-        if (nd == 2 || nd == 3) { if (n) g->focus = (g->focus + (nd == 3 ? 1 : n - 1)) % n; }
+        if ((nd == 2 || nd == 3) && n) { g->focus = (g->focus + (nd == 3 ? 1 : n - 1)) % n; sfx_play("click"); }
         if (K & CJ_K_ENTER) act(g, g->screen == CJ_SC_TITLE ? "play" : "select");
         else if ((P & (CJ_P_START | CJ_P_EAST)) && n) act(g, b[g->focus % n].action);
         else if ((K & (CJ_K_ESC | CJ_K_P)) && g->screen == CJ_SC_END) act(g, "title");
