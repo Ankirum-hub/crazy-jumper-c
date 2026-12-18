@@ -5,11 +5,13 @@
 #include "../platform/platform.h"
 #include "font.h"
 
-typedef enum { FX_DOT, FX_DUST, FX_SPARK, FX_RING, FX_BUBBLE, FX_SMOKE, FX_PIECE, FX_TEXT } CjFxKind;
+typedef enum { FX_DOT, FX_DUST, FX_SPARK, FX_RING, FX_BUBBLE, FX_SMOKE, FX_PIECE, FX_TEXT, FX_HEART, FX_CONFETTI, FX_RIPPLE } CjFxKind;
 
 typedef struct {
     CjFxKind kind;
-    double x, y, vx, vy, g, drag, life, t, size, rot, vr;
+    double x, y, vx, vy, g, drag, life, t, size, rot, vr, seed;
+    double alpha;        /* FX_SMOKE opacity (0.55 by default) */
+    double floor;        /* > 0: lands and bounces there */
     CjColor color;
     char text[8];        /* FX_TEXT */
 } CjParticle;

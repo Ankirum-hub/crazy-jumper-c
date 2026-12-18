@@ -101,6 +101,18 @@ int main(void) {
     run(11.0); /* 10 s, the blast, then the level again */
     CHECK(g.deaths == 3 && strcmp(g.level_id, "L2") == 0 && !g.world.alarm);
 
+    /* level 10's valve: the finale, the princess runs to him, the rescue, then back to the start (for now) */
+    game_goto(&g, "L10");
+    g.world.player.x = g.world.player.px = 584;
+    run(0.05);
+    CHECK(g.fin.active && g.world.boss.soaked);
+    run(6.0);
+    CHECK(!g.world.has_boss && g.fin.freed);
+    run(1.0);
+    CHECK(g.state == CJ_GS_ENDING && g.fin.carry);
+    run(3.0);
+    CHECK(strcmp(g.level_id, "L1") == 0 && g.state == CJ_GS_PLAY);
+
     /* R restarts at once */
     none.keys = CJ_K_R;
     game_frame(&g, &none, CJ_DT);

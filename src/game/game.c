@@ -45,6 +45,7 @@ int game_goto(CjGame *g, const char *level) {
     vis_reset(&g->vis);
     fx_clear(&g->fx);
     g->count = 0; g->alarm_eek = g->alarm_suited = g->bunker_shut = 0;
+    memset(&g->fin, 0, sizeof g->fin);
     g->loaded = 1;
     g->state = CJ_GS_PLAY;
     g->state_t = 0;
@@ -252,15 +253,33 @@ static void step(CjGame *g, double dt) {
             else if (e->type == CJ_EV_GROWL) g->shake = fmax(g->shake, 2);
             else if (e->type == CJ_EV_THRUST) on_thrust(g, e);
             else if (e->type == CJ_EV_LEVER) start_countdown(g, e);
-            /* the bats' cries, the laugh: sounds (step 5); the valve's finale and the princess: step 4b */
+            else if (e->type == CJ_EV_VALVE) finale_start(&g->fin, &g->world);
+            /* the bats' cries, the laugh: sounds (step 5) */
+            if (e->type == CJ_EV_PRINCESS) { /* the rescue: he sweeps her up (then world 2's story, not in the prototype) */
+                finale_carry(&g->fin, &g->world, &g->fx);
+                g->state = CJ_GS_ENDING;
+                g->state_t = 0;
+                break;
+            }
             if (e->type == CJ_EV_DIE || e->type == CJ_EV_NUKE) { die(g, e->type == CJ_EV_DIE ? e : NULL); break; } /* the blast's own scene: step 4b */
             if (e->type == CJ_EV_EXIT) { on_exit(g, e); break; }
         }
         if (g->state == CJ_GS_PLAY && g->world.alarm && !g->world.alarm_done) alarm_tick(g, dt);
+        if (g->state == CJ_GS_PLAY && g->fin.active) {
+            finale_update(&g->fin, &g->world, &g->fx, dt);
+            if (g->fin.shake > 0) { g->shake = fmax(g->shake, g->fin.shake); g->fin.shake = 0; }
+        }
         if (g->world.has_player) animate(g, dt);
     } else {
         g->state_t += dt;
         if (g->state == CJ_GS_DYING && g->state_t >= DEATH_TIME) game_goto(g, g->next_id); /* the world stands still meanwhile */
+        else if (g->state == CJ_GS_ENDING) {
+            finale_update(&g->fin, &g->world, &g->fx, dt);
+            if (finale_done(&g->fin)) { /* world 2's story comes later: for now, back to the start */
+                game_goto(g, "L1");
+                message(g, "World 1 complete!");
+            }
+        }
         else if (g->state == CJ_GS_EXITING && g->state_t >= EXIT_TIME) game_goto(g, g->next_id);
     }
 }
@@ -342,6 +361,7 @@ void game_render(CjGame *g) {
         sc.fx = &g->fx;
         sc.draw_player = g->state != CJ_GS_DYING;
         sc.player_scale = g->state == CJ_GS_EXITING ? fmax(0, 1 - g->state_t * 2.2) : 1;
+        sc.fin = &g->fin;
         sc.ox = (cj_rand() * 2 - 1) * g->shake;
         sc.oy = (cj_rand() * 2 - 1) * g->shake;
         render_level(&sc);

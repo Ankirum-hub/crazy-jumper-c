@@ -3,13 +3,14 @@
 #define CJ_GAME_H
 
 #include "explorer.h"
+#include "finale.h"
 #include "font.h"
 #include "fx.h"
 #include "input.h"
 #include "level.h"
 #include "world.h"
 
-typedef enum { CJ_GS_PLAY, CJ_GS_DYING, CJ_GS_EXITING } CjGameState;
+typedef enum { CJ_GS_PLAY, CJ_GS_DYING, CJ_GS_EXITING, CJ_GS_ENDING } CjGameState;
 
 typedef struct {
     CjInput input;
@@ -39,6 +40,7 @@ typedef struct {
     CjColor flash_col;
     int count;           /* level 2: seconds left on the countdown, as last shown */
     int alarm_eek, alarm_suited, bunker_shut;
+    CjFinale fin;        /* level 10: the valve's finale and the rescue */
 } CjGame;
 
 /* start: first level id (NULL: L1) */

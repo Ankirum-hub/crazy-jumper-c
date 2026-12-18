@@ -311,7 +311,8 @@ void render_level(const CjScene *s) {
     foes_draw_signs(s);
     draw_exits(s);
     foes_draw_mid(s);
-    if (s->draw_player && s->w->has_player) draw_player(s);
+    if (s->fin->carry) finale_draw_carry(s->fin, s->w, s->t);
+    else if (s->draw_player && s->w->has_player) draw_player(s);
     foes_draw_front(s);
     fx_draw(s->fx);
     plat_set_offset(0, 0);

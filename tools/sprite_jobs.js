@@ -197,15 +197,22 @@ sprite('foes', 'valve_wheel', [-14, -14, 14, 14], g => {
   g.fillStyle = '#ffd34a'; ell(g, 0, 0, 2.6, 2.6); g.fill();
   g.fillStyle = '#ffffff'; ell(g, -4.6, -6.6, 1.2, 0.8); g.fill();
 });
-for (const id of SPR_LEVELS) (LEVELS[id].ents || []).filter(e => e[0] === 'cage').forEach(e => {
-  const [x, y] = [e[1], e[2]];
-  /* drawCage draws the chain, shadow and back bars, then the princess (inner), then the front: split there */
-  sprite('foes', `${id}_cage_back`, [x - 4, 0, x + 44, y + 60], g => { try { drawCage(g, x, y, 0, 0, () => { throw 0; }); } catch (e) { if (e !== 0) throw e; } }, true);
-  sprite('foes', `${id}_cage`, [x - 4, 0, x + 44, y + 60], g => drawCage(g, x, y, 0, 0, () => g.clearRect(-1e4, -1e4, 2e4, 2e4)), true);
-});
+/* the cage, (0, 0) its top-left corner, without its chain (the C code draws the chain down from the pipe): drawCage
+   draws the back bars, then the princess (inner), then the front, whose door swings open (cage_open0..8) */
+const SPR_CAGE_OPEN = 8;
+sprite('foes', 'cage_back', [-4, -8, 44, 60], g => { try { drawCage(g, 0, 0, 0, 0, () => { throw 0; }); } catch (e) { if (e !== 0) throw e; } });
+for (let i = 0; i <= SPR_CAGE_OPEN; i++) sprite('foes', `cage_open${i}`, [-4, -8, 64, 60], g => drawCage(g, 0, 0, 0, i / SPR_CAGE_OPEN, () => g.clearRect(-1e4, -1e4, 2e4, 2e4)));
 for (let i = 0; i < SPR_PRINCESS_FRAMES; i++) sprite('foes', `princess_wave${i}`, [-16, -48, 16, 4], g => drawPrincess(g, -16, -32, i / SPR_PRINCESS_FRAMES * TAU / 10, false)); /* (0, 0): her feet */
 sprite('foes', 'trefoil', [-40, -40, 40, 40], g => drawTrefoil(g, 0, 0, 36, '#ffffff', 'rgba(0,0,0,0)')); /* the countdown's radiation sign, tinted by the C code */
 sprite('foes', 'help', [-30, -16, 30, 16], g => drawHelpBubble(g, -16, -6, 0)); /* (0, 0): the bubble's centre; the C code bobs it */
+sprite('foes', 'help_comeback', [-50, -16, 50, 16], g => drawHelpBubble(g, -16, -6, 0, 'COME BACK!'));
+/* the princess freed (happy: arms waving, sin(t * 9)), crying, and puckering up for the kiss; facing left, (0, 0) her feet */
+for (let i = 0; i < SPR_PRINCESS_FRAMES; i++) {
+  const t = i / SPR_PRINCESS_FRAMES * TAU / 9;
+  sprite('foes', `princess_happy${i}`, [-18, -48, 18, 4], g => drawPrincess(g, -16, -32, t, true));
+  sprite('foes', `princess_cry${i}`, [-18, -48, 18, 4], g => drawPrincess(g, -16, -32, t, false, 1, 1, { cry: true }));
+  sprite('foes', `princess_pucker${i}`, [-18, -48, 18, 4], g => drawPrincess(g, -16, -32, t, true, 1, 1, { face: -1, pucker: true }));
+}
 
 /* level 10's boss (drawBoss) in parts, in the coordinates of his 200x210 box: the C code walks and poses them.
    The head turns about (96, 70) and has one sprite per opening of the mouth (roar 0..1); the eyes' red glow and the

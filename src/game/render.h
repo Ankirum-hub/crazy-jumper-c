@@ -3,6 +3,7 @@
 #define CJ_RENDER_H
 
 #include "explorer.h"
+#include "finale.h"
 #include "fx.h"
 #include "world.h"
 
@@ -16,6 +17,7 @@ typedef struct {
     int draw_player;
     double player_scale;  /* shrinks as he goes through an exit */
     double ox, oy;        /* screen shake: the level moves, the sky behind it does not */
+    const CjFinale *fin;  /* level 10's finale (never NULL) */
 } CjScene;
 
 void render_level(const CjScene *s);
