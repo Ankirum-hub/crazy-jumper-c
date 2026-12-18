@@ -1,0 +1,34 @@
+/* Headless platform for unit tests: draws nothing, reads assets from disk. */
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "../platform.h"
+
+#ifndef CJ_SOURCE_ASSETS
+#define CJ_SOURCE_ASSETS "assets"
+#endif
+
+int plat_image(const char *name) { (void)name; return 0; }
+void plat_image_size(int image, int *w, int *h) { (void)image; *w = *h = 0; }
+void plat_draw_image(int image, const CjRect *src, const CjRect *dst, CjColor tint, int flags) {
+    (void)image; (void)src; (void)dst; (void)tint; (void)flags;
+}
+void plat_fill_rect(const CjRect *r, CjColor c) { (void)r; (void)c; }
+void plat_clear(CjColor c) { (void)c; }
+
+long plat_read_asset(const char *path, char **out) {
+    char full[1024];
+    FILE *f;
+    long n;
+    snprintf(full, sizeof full, "%s/%s", CJ_SOURCE_ASSETS, path);
+    *out = NULL;
+    if (!(f = fopen(full, "rb"))) return -1;
+    fseek(f, 0, SEEK_END);
+    n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    *out = (char *)malloc((size_t)n + 1);
+    if (!*out || fread(*out, 1, (size_t)n, f) != (size_t)n) { fclose(f); free(*out); *out = NULL; return -1; }
+    (*out)[n] = 0;
+    fclose(f);
+    return n;
+}
