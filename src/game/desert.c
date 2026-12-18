@@ -186,7 +186,7 @@ void desert_ground(const CjWorld *w, const char *id, double cx, double t) {
     for (i = 0; i < w->ndecos; i++) {
         const CjDeco *d = &w->decos[i];
         if (strcmp(d->kind, "scarab") == 0) /* 2-1's secret scarab, bobbing over its stone */
-            spr_draw(spr("desert", "scarab"), d->x + 16, d->y + 32 + sin(t * 2.6) * 2, 0xffffffff);
+            spr_draw(spr("desert", "scarab"), d->x, d->y + sin(t * 2.6) * 2, 0xffffffff);
         else if (d->x > cx - 90 && d->x < cx + 730) { /* 2-2: palms, papyrus, lotus, pebbles by the river */
             snprintf(name, sizeof name, "%s_deco%d", id, i);
             spr_draw(spr("desert", name), d->x, d->y, 0xffffffff);
