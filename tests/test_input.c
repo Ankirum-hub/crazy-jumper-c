@@ -63,7 +63,7 @@ static void pad_layout(void) {
     in.pad_seen = 1;
     r.pad = CJ_P_EAST | CJ_P_WEST | CJ_P_NORTH | CJ_P_START | CJ_P_BACK;
     input_feed(&in, &r);
-    CHECK(in.held == (CJ_A_CONFIRM | CJ_A_SHOOT | CJ_A_BACK | CJ_A_RESTART_RUN | CJ_A_PAUSE | CJ_A_SELECT));
+    CHECK(in.held == (CJ_A_CONFIRM | CJ_A_JUMP_B | CJ_A_SHOOT | CJ_A_BACK | CJ_A_RESTART_RUN | CJ_A_PAUSE | CJ_A_SELECT));
     r = raw(0, 0, 1);
     r.lx = -0.44f; r.ly = 0.59f;                     /* under the stick thresholds */
     input_feed(&in, &r);

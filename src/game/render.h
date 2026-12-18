@@ -21,5 +21,7 @@ typedef struct {
 } CjScene;
 
 void render_level(const CjScene *s);
+/* the scenery alone, for the level selector (no level behind it) */
+void render_backdrop(const char *id, const char *theme, double t);
 
 #endif

@@ -41,9 +41,10 @@ enum { /* game actions */
     CJ_A_SELECT = 1 << 10,     /* H, SELECT: level selector */
     CJ_A_OPTIONS = 1 << 11,    /* O */
     CJ_A_MUTE = 1 << 12,       /* M */
-    CJ_A_RESTART_RUN = 1 << 13 /* top face button: restart the speedrun */
+    CJ_A_RESTART_RUN = 1 << 13, /* top face button: restart the speedrun */
+    CJ_A_JUMP_B = 1 << 14      /* right face button: jumps too in the levels (not on the menu screens) */
 };
-#define CJ_A_COUNT 14
+#define CJ_A_COUNT 15
 
 typedef enum { CJ_DEV_KEYS, CJ_DEV_PAD, CJ_DEV_MOUSE } CjDevice;
 
@@ -55,6 +56,10 @@ typedef struct {
     float lx, ly;       /* left stick, -1..1 */
     int pad_connected;  /* a controller is plugged in */
     float mouse_moved;  /* mouse travel this frame, in window pixels */
+    float mouse_x, mouse_y; /* pointer, in logical pixels */
+    int mouse_in;       /* the pointer is over the window */
+    int mouse_down;     /* left button held */
+    int mouse_clicked;  /* left button pressed this frame */
 } CjRawInput;
 
 typedef struct {
@@ -66,6 +71,13 @@ typedef struct {
     int pad_was_connected;
     uint32_t prev_keys, prev_pad_actions;
     float mouse_wake;   /* mouse travel while on the controller */
+    /* for the menus, once per rendered frame: */
+    uint32_t key_hit;   /* CJ_K_* pressed this frame */
+    uint32_t pad_hit;   /* CJ_P_* pressed this frame (the stick counts as the D-pad) */
+    uint32_t pad_dirs;  /* CJ_P_D* held, stick included */
+    float mx, my;       /* pointer */
+    int mouse_in, mouse_down, click;
+    uint32_t prev_pad;
 } CjInput;
 
 void input_init(CjInput *in);

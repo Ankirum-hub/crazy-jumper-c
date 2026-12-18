@@ -15,7 +15,7 @@ import base64, io, re, sys
 from PIL import Image, ImageDraw, ImageFont
 
 FONTS = [("CJ Display", "display", 48), ("CJ Text", "text", 32)]
-CHARS = [chr(c) for c in range(32, 127)] + list("éèàçù×←→↑↓")
+CHARS = [chr(c) for c in range(32, 127)] + list("éèàçù×←→↑↓…·")
 
 
 def bake(data, size, out_png, out_fnt):
@@ -23,8 +23,11 @@ def bake(data, size, out_png, out_fnt):
     ascent, descent = font.getmetrics()
     pad, x, y, row_h, width = 2, 2, 2, 0, 512
     glyphs = []
+    tofu = bytes(font.getmask("\ue000"))  # what the font draws for a character it lacks
     for ch in CHARS:
         if font.getmask(ch).size == (0, 0) and ch != " ":
+            continue
+        if ord(ch) > 127 and bytes(font.getmask(ch)) == tofu:
             continue
         l, t, r, b = font.getbbox(ch, anchor="ls")
         w, h = max(r - l, 0), max(b - t, 0)

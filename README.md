@@ -32,7 +32,9 @@ ctest --test-dir build
 `-DCJ_VENDOR_SDL=ON` downloads SDL2 and builds it in statically, as the release builds do (no DLL to ship).
 GitHub Actions builds Windows, macOS (universal) and Linux on every pull request.
 
-`./build/CrazyJumper --level L7` starts in a given level (L1 to L10, C1, C2). For checks, `--place 584,436` puts the explorer somewhere and `--screenshot shot.bmp --shot-time 1.5` saves a frame after 1.5 s of idle play.
+`./build/CrazyJumper --level L7` starts in a given level (L1 to L10, C1, C2) or screen (title, end); the game starts on the title screen. For checks, `--place 584,436` puts the explorer somewhere, `--screenshot shot.bmp --shot-time 1.5` saves a frame after 1.5 s of idle play, and `--press h@0.2,enter@1` presses keys at those times during it (left, right, up, down, space, enter, esc, p, r, h, o, m).
+
+The save (levels cleared, deaths, settings) is `save.txt` in the player's data folder (`%APPDATA%\Anki\CrazyJumper`, `~/Library/Application Support/Anki/CrazyJumper`, `~/.local/share/Anki/CrazyJumper`). It is plain `key value` lines; keys this version does not know are kept, so later content can add its own.
 
 ## Controls
 

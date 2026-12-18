@@ -35,7 +35,7 @@ static uint32_t pad_actions(const CjRawInput *r) {
     if ((p & CJ_P_DUP) || r->ly < -STICK_Y) a |= CJ_A_UP;
     if ((p & CJ_P_DDOWN) || r->ly > STICK_Y) a |= CJ_A_DOWN;
     if (p & CJ_P_SOUTH) a |= CJ_A_JUMP;
-    if (p & CJ_P_EAST) a |= CJ_A_CONFIRM;
+    if (p & CJ_P_EAST) a |= CJ_A_CONFIRM | CJ_A_JUMP_B;
     if (p & CJ_P_WEST) a |= CJ_A_SHOOT | CJ_A_BACK;
     if (p & CJ_P_NORTH) a |= CJ_A_RESTART_RUN;
     if (p & CJ_P_START) a |= CJ_A_PAUSE;
@@ -81,6 +81,21 @@ CjInputEvent input_feed(CjInput *in, const CjRawInput *raw) {
         uint32_t prev = key_actions(in->prev_keys) | in->prev_pad_actions;
         in->pending |= held & ~prev;
         in->held = held;
+    }
+    {   /* raw presses for the menus; the stick works as the D-pad */
+        uint32_t pd = raw->pad_connected ? raw->pad : 0;
+        if (raw->lx < -STICK_X) pd |= CJ_P_DLEFT;
+        if (raw->lx > STICK_X) pd |= CJ_P_DRIGHT;
+        if (raw->ly < -STICK_Y) pd |= CJ_P_DUP;
+        if (raw->ly > STICK_Y) pd |= CJ_P_DDOWN;
+        in->key_hit = raw->keys & ~in->prev_keys;
+        in->pad_hit = in->pad_swallow || ev == CJ_IEV_PAD_READY ? 0 : pd & ~in->prev_pad;
+        in->pad_dirs = pd & (CJ_P_DLEFT | CJ_P_DRIGHT | CJ_P_DUP | CJ_P_DDOWN);
+        in->prev_pad = pd;
+        in->mx = raw->mouse_x; in->my = raw->mouse_y;
+        in->mouse_in = raw->mouse_in; in->mouse_down = raw->mouse_down;
+        in->click = raw->mouse_clicked;
+        if (in->click) in->device = CJ_DEV_MOUSE;
     }
     in->prev_keys = raw->keys;
     in->prev_pad_actions = pa;

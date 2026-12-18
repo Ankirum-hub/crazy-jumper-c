@@ -6,6 +6,7 @@
 
 #include "cj.h"
 #include "draw.h"
+#include "menu.h"
 #include "render.h"
 #include "sprite.h"
 
@@ -33,33 +34,76 @@ static void message(CjGame *g, const char *text) {
     g->message_t = 1.6;
 }
 
+int game_is_level(const char *id) {
+    int i;
+    for (i = 0; i < NLEVELS; i++)
+        if (strcmp(LEVEL_ORDER[i], id) == 0) return 1;
+    return strcmp(id, "C1") == 0 || strcmp(id, "C2") == 0;
+}
+
+void game_persist(CjGame *g) { save_store(&g->save); }
+
 int game_goto(CjGame *g, const char *level) {
     char id[16];
+    int i;
     snprintf(id, sizeof id, "%s", level); /* level may be g->level_id itself */
-    if (!level_load(&g->def, id)) {
-        message(g, "Level not found");
-        return 0;
+    if (strcmp(id, "select") == 0) { /* the level selector: no level behind it */
+        for (i = 0; i < NLEVELS; i++) if (strcmp(LEVEL_ORDER[i], g->level_id) == 0) break;
+        g->focus = i < NLEVELS ? i : 0;
+        g->loaded = 0;
+    } else {
+        if (!level_load(&g->def, id)) {
+            message(g, "Level not found");
+            return 0;
+        }
+        world_init(&g->world, &g->def);
+        g->loaded = 1;
+        g->focus = 0;
     }
+    g->screen = strcmp(id, "select") == 0 ? CJ_SC_SELECT : strcmp(id, "title") == 0 ? CJ_SC_TITLE
+              : strcmp(id, "end") == 0 ? CJ_SC_END : CJ_SC_LEVEL;
     memcpy(g->level_id, id, sizeof id);
-    world_init(&g->world, &g->def);
     vis_reset(&g->vis);
     fx_clear(&g->fx);
     g->count = 0; g->alarm_eek = g->alarm_suited = g->bunker_shut = 0;
     memset(&g->fin, 0, sizeof g->fin);
-    g->loaded = 1;
     g->state = CJ_GS_PLAY;
     g->state_t = 0;
     g->next_id[0] = 0;
+    g->card_t = -1;
+    g->skip = 0;
+    g->shake = g->flash = 0;
+    g->acc = 0;
     return 1;
+}
+
+void game_go(CjGame *g, const char *id, int restart, int fast, double at_x, double at_y) {
+    CjIris *ir = &g->iris;
+    if (ir->phase == 1) return;
+    if (at_x < 0) {
+        const CjPlayer *p = &g->world.player;
+        int on = g->loaded && g->world.has_player;
+        at_x = on ? p->x + p->w / 2 : 320;
+        at_y = on ? p->y + p->h / 2 : 240;
+    }
+    if (g->state == CJ_GS_PLAY || g->state == CJ_GS_INTRO) g->state = CJ_GS_FROZEN, g->frozen_kind[0] = 0;
+    ir->phase = 1; ir->t = 0; ir->dur = fast ? 0.26 : 0.42; ir->x = at_x; ir->y = at_y;
+    snprintf(ir->next, sizeof ir->next, "%s", id);
+    ir->restart = restart;
+    ir->pages = NULL; ir->npages = 0;
 }
 
 void game_init(CjGame *g, const char *start) {
     memset(g, 0, sizeof *g);
     input_init(&g->input);
+    save_load(&g->save);
+    plat_set_fullscreen(g->save.fullscreen);
     font_load(&g->font_display, "display");
     font_load(&g->font_text, "text");
+    g->font_text.fallback = &g->font_display; /* its arrows */
     fx_set_font(&g->font_display);
-    game_goto(g, start && *start ? start : "L1");
+    g->hover = -1;
+    game_goto(g, start && *start ? start : "title");
 }
 
 static void text_part(CjGame *g, const char *text, double x, double y, double vy, double life, double size, CjColor col) {
@@ -79,7 +123,9 @@ static void die(CjGame *g, const CjEvent *e) {
     int i;
     g->state = CJ_GS_DYING;
     g->state_t = 0;
-    g->deaths++;
+    g->save.deaths++;
+    game_persist(g);
+    if (g->save.rumble) plat_rumble(0.9f, 0.7f, 320);
     for (i = 0; i < 26; i++) {
         double a = cj_rand() * CJ_TAU, v = 80 + cj_rand() * 230;
         if (!(q = fx_spawn(&g->fx, FX_PIECE, cx, cy))) break;
@@ -152,17 +198,23 @@ static void on_exit(CjGame *g, const CjEvent *e) {
     if (strcmp(e->kind, "next") == 0) {
         static const CjColor SPARKS[] = {0xfff3b0ff, 0xffd23fff, 0xffffffff, 0x9fe8ffff};
         CjParticle *r;
+        save_set_done(&g->save, g->level_id);
+        game_persist(g);
+        if (g->save.rumble) plat_rumble(0, 0.4f, 120);
         fx_sparks(&g->fx, e->x, e->y, 30, SPARKS, 4, 200, 0.8);
         if ((r = fx_spawn(&g->fx, FX_RING, e->x, e->y)) != NULL) { r->size = 60; r->life = 0.5; r->color = 0xffe9a0ff; }
         next = g->def.next[0] ? g->def.next : game_next_level(g->level_id);
-        if (!next) next = "L1"; /* after L10 comes the ending (step 4) */
+        if (!next) next = "end";
+        g->state = CJ_GS_EXITING;
+        g->exit_x = e->x; g->exit_y = e->y;
     } else {
-        /* level 4's red path: the purple cemetery; level 7's wrong exit: the green one */
+        /* level 4's red path: the purple cemetery; level 7's wrong exit: the green one; "fail": back to level 5 */
         next = strcmp(e->kind, "lose") == 0 ? "C1" : strcmp(e->kind, "bad") == 0 ? "C2" : "L5";
-        message(g, strcmp(e->kind, "bad") == 0 ? "Bad choice" : "You died");
+        snprintf(g->frozen_kind, sizeof g->frozen_kind, "%s", e->kind);
+        g->frozen_t = 0;
+        g->state = CJ_GS_FROZEN;
     }
     snprintf(g->next_id, sizeof g->next_id, "%s", next);
-    g->state = CJ_GS_EXITING;
     g->state_t = 0;
 }
 
@@ -218,13 +270,15 @@ static void step(CjGame *g, double dt) {
     g->shake *= exp(-dt * 9);
     if (g->shake < 0.05) g->shake = 0;
     g->flash = fmax(0, g->flash - dt * 2.2);
-    if (!g->loaded) return;
+    if (g->card_t >= 0) {
+        if (g->state != CJ_GS_INTRO || g->card_t < 0.9) g->card_t += dt;
+        if (g->card_t > 1.7) g->card_t = -1;
+    }
+    if (!g->loaded || g->iris.phase == 1) return;
 
-    if (pressed & CJ_A_RESTART) { game_goto(g, g->level_id); return; }
-    if (pressed & CJ_A_SELECT) { /* step 2 stand-in for the level selector: next level */
-        const char *n = game_next_level(g->level_id);
-        game_goto(g, n ? n : "L1");
-        return;
+    if (g->state == CJ_GS_INTRO) { /* the title card: the level waits under it (skipped by any key) */
+        if (g->card_t >= 0.9 || g->skip) { g->state = CJ_GS_PLAY; g->skip = 0; }
+        else return;
     }
 
     if (g->state == CJ_GS_PLAY) {
@@ -233,8 +287,9 @@ static void step(CjGame *g, double dt) {
         int i;
         in.left = (held & CJ_A_LEFT) != 0;
         in.right = (held & CJ_A_RIGHT) != 0;
-        in.jump_held = (held & CJ_A_JUMP) != 0;
-        in.jump_pressed = (pressed & CJ_A_JUMP) != 0;
+        uint32_t jmask = g->screen == CJ_SC_LEVEL ? CJ_A_JUMP | CJ_A_JUMP_B : CJ_A_JUMP; /* the right face button jumps too, but confirms on the menu screens */
+        in.jump_held = (held & jmask) != 0;
+        in.jump_pressed = (pressed & jmask) != 0;
         in.down = (held & CJ_A_DOWN) != 0;
         world_step(&g->world, &in, dt, &ev);
         for (i = 0; i < ev.n; i++) {
@@ -256,6 +311,8 @@ static void step(CjGame *g, double dt) {
             else if (e->type == CJ_EV_VALVE) finale_start(&g->fin, &g->world);
             /* the bats' cries, the laugh: sounds (step 5) */
             if (e->type == CJ_EV_PRINCESS) { /* the rescue: he sweeps her up (then world 2's story, not in the prototype) */
+                save_set_done(&g->save, "L10");
+                game_persist(g);
                 finale_carry(&g->fin, &g->world, &g->fx);
                 g->state = CJ_GS_ENDING;
                 g->state_t = 0;
@@ -272,15 +329,19 @@ static void step(CjGame *g, double dt) {
         if (g->world.has_player) animate(g, dt);
     } else {
         g->state_t += dt;
-        if (g->state == CJ_GS_DYING && g->state_t >= DEATH_TIME) game_goto(g, g->next_id); /* the world stands still meanwhile */
-        else if (g->state == CJ_GS_ENDING) {
+        if (g->state == CJ_GS_DYING && g->state_t >= DEATH_TIME && !g->iris.phase) { /* the world stands still meanwhile */
+            const CjPlayer *p = &g->world.player;
+            game_go(g, g->next_id, strcmp(g->next_id, g->level_id) == 0, 1, p->x + p->w / 2, p->y + p->h / 2);
+        } else if (g->state == CJ_GS_ENDING) {
             finale_update(&g->fin, &g->world, &g->fx, dt);
-            if (finale_done(&g->fin)) { /* world 2's story comes later: for now, back to the start */
-                game_goto(g, "L1");
-                message(g, "World 1 complete!");
-            }
+            if (finale_done(&g->fin) && g->overlay == CJ_OV_NONE && !g->iris.phase) menu_ending(g); /* world 2's story is not in the prototype */
+        } else if (g->state == CJ_GS_EXITING && g->state_t >= EXIT_TIME && !g->iris.phase) {
+            game_go(g, g->next_id, 0, 0, g->exit_x, g->exit_y);
+            if (strcmp(g->next_id, "L4") == 0) menu_story_l4(g);
+        } else if (g->state == CJ_GS_FROZEN && g->frozen_kind[0] && g->state_t >= 0.25 && g->overlay == CJ_OV_NONE) {
+            menu_wrong_exit(g, g->frozen_kind, g->next_id);
+            g->frozen_kind[0] = 0;
         }
-        else if (g->state == CJ_GS_EXITING && g->state_t >= EXIT_TIME) game_goto(g, g->next_id);
     }
 }
 
@@ -293,6 +354,15 @@ void game_frame(CjGame *g, const CjRawInput *raw, double dt) {
     if (g->toast) {
         g->toast_t += (float)dt;
         if (g->toast_t > TOAST_TIME) g->toast = NULL;
+    }
+    if (plat_fullscreen() != g->save.fullscreen) { /* F11 or Alt+Enter: remembered too */
+        g->save.fullscreen = plat_fullscreen();
+        game_persist(g);
+    }
+    if (!menu_frame(g, dt)) { /* a panel holds the game */
+        g->acc = 0;
+        input_take(&g->input);
+        return;
     }
     g->acc += dt;
     while (g->acc >= CJ_DT) {
@@ -367,7 +437,8 @@ void game_render(CjGame *g) {
         render_level(&sc);
         draw_countdown(g);
         if (g->flash > 0) draw_rect(0, 0, 640, 480, col_alpha(g->flash_col, g->flash * 0.45));
-    }
+    } else if (g->screen == CJ_SC_SELECT) render_backdrop("select", "sky", g->scene_t);
+    menu_draw(g);
     if (g->message_t > 0) {
         double a = fmin(1, g->message_t * 3);
         font_draw(&g->font_display, g->message, 320, 240, 26, CJ_ALIGN_CENTER, CJ_RGBA(255, 255, 255, (int)(a * 255)));

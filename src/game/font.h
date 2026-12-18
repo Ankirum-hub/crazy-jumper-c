@@ -6,10 +6,14 @@
 
 typedef struct { float x, y, w, h, xoff, yoff, adv; } CjGlyph;
 
-typedef struct {
+typedef struct CjFont {
     int image;            /* -1 if the font failed to load */
     float size, line, ascent;
     CjGlyph glyph[128];   /* ASCII; adv == 0 for missing glyphs */
+    int nextra;           /* a few more characters (é, ×, arrows, …, ·), text is UTF-8 */
+    int extra_cp[24];
+    CjGlyph extra[24];
+    const struct CjFont *fallback; /* for characters this font lacks (the text font's arrows) */
 } CjFont;
 
 typedef enum { CJ_ALIGN_LEFT, CJ_ALIGN_CENTER, CJ_ALIGN_RIGHT } CjAlign;

@@ -196,6 +196,14 @@ static void draw_princess_at(double x, double y, double t, int kind, int face) {
     spr_draw_ex(foe(K[kind], frame_of(t, kind ? 9 : 10, PRINCESS_FRAMES)), x + 16, y + 32, 0, face > 0 ? -1 : 1, 1, 0xffffffff, 0);
 }
 
+void finale_draw_end_princess(const CjWorld *w, double t) {
+    /* the end screen: she stands at (560, 432), happy, and turns to him when he comes near */
+    const CjPlayer *p = &w->player;
+    int face = -1;
+    if (w->has_player && !p->dead && fabs(p->x + p->w / 2 - 576) < 90) face = p->x + p->w / 2 < 576 ? -1 : 1;
+    draw_princess_at(560, 432, t, 1, face);
+}
+
 static void help_bubble(const char *name, double x, double y, double t) {
     double b = sin(t * 5) * 1.6, s = 1 + fmax(0, sin(t * 5)) * 0.06;
     spr_draw_ex(spr("foes", name), x + 16, y + 6 + b, 0, s, s, 0xffffffff, 0);

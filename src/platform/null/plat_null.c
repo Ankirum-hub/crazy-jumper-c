@@ -1,6 +1,7 @@
 /* Headless platform for unit tests: draws nothing, reads assets from disk. */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "../platform.h"
 
@@ -40,3 +41,26 @@ long plat_read_asset(const char *path, char **out) {
     fclose(f);
     return n;
 }
+
+/* the save lives in memory: each test starts from a blank one */
+static char *save_buf;
+static long save_len = -1;
+long plat_load_save(char **out) {
+    *out = NULL;
+    if (save_len < 0) return -1;
+    if (!(*out = (char *)malloc((size_t)save_len + 1))) return -1;
+    memcpy(*out, save_buf, (size_t)save_len);
+    (*out)[save_len] = 0;
+    return save_len;
+}
+int plat_store_save(const char *data, long n) {
+    char *b = (char *)realloc(save_buf, (size_t)n + 1);
+    if (!b) return 0;
+    memcpy(b, data, (size_t)n);
+    save_buf = b; save_len = n;
+    return 1;
+}
+static int fullscreen;
+void plat_set_fullscreen(int on) { fullscreen = on; }
+int plat_fullscreen(void) { return fullscreen; }
+void plat_rumble(float strong, float weak, int ms) { (void)strong; (void)weak; (void)ms; }
