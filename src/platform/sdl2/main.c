@@ -176,12 +176,14 @@ int main(int argc, char **argv) {
     static CjGame game;
     SDL_DisplayMode dm;
     int scale = 1, shot_frames = 0;
-    const char *shot = NULL;
+    const char *shot = NULL, *level = NULL;
     Uint64 last, freq;
     int i;
 
-    for (i = 1; i + 1 < argc; i++)   /* --screenshot <file.bmp>: save one frame and quit (tests) */
-        if (strcmp(argv[i], "--screenshot") == 0) shot = argv[i + 1];
+    for (i = 1; i + 1 < argc; i++) {
+        if (strcmp(argv[i], "--screenshot") == 0) shot = argv[i + 1]; /* save one frame and quit (tests) */
+        if (strcmp(argv[i], "--level") == 0) level = argv[i + 1];      /* start in this level (L1..L10, C1, C2) */
+    }
 
     /* controller buttons by position: the bottom face button is always "A" */
     SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
@@ -205,7 +207,7 @@ int main(int argc, char **argv) {
     SDL_RenderSetLogicalSize(renderer, CJ_W, CJ_H); /* 4:3 with black bars, sprites keep their full resolution */
 
     open_first_pad();
-    game_init(&game);
+    game_init(&game, level);
 
     freq = SDL_GetPerformanceFrequency();
     last = SDL_GetPerformanceCounter();

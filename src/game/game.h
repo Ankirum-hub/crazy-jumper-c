@@ -4,6 +4,10 @@
 
 #include "font.h"
 #include "input.h"
+#include "level.h"
+#include "world.h"
+
+typedef enum { CJ_GS_PLAY, CJ_GS_DYING, CJ_GS_EXITING } CjGameState;
 
 typedef struct {
     CjInput input;
@@ -14,15 +18,27 @@ typedef struct {
     const char *toast;   /* short message at the top ("Controller ready") */
     float toast_t;
     int quit;
-    /* step 1 test scene: a box moved by the controls */
-    float box_x, box_y;
-    uint32_t last_pressed;
-    float pressed_flash[CJ_A_COUNT];
+
+    char level_id[16];
+    CjLevelDef def;
+    CjWorld world;
+    int loaded;
+    CjGameState state;
+    double state_t;
+    char next_id[16];    /* where to go once the death or exit is over */
+    int deaths;
+    char message[64];    /* shown at the bottom for a moment (step 2: death causes, exits) */
+    double message_t;
 } CjGame;
 
-void game_init(CjGame *g);
+/* start: first level id (NULL: L1) */
+void game_init(CjGame *g, const char *start);
 /* One rendered frame: reads input, runs as many 1/120 s steps as dt covers. */
 void game_frame(CjGame *g, const CjRawInput *raw, double dt);
 void game_render(CjGame *g);
+/* Loads a level (restarting it if it is the current one). */
+int  game_goto(CjGame *g, const char *id);
+/* The level after id in world 1's order, or NULL. */
+const char *game_next_level(const char *id);
 
 #endif
