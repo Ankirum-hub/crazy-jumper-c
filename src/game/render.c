@@ -8,16 +8,17 @@
 
 #include "cj.h"
 #include "death.h"
+#include "desert.h"
 #include "draw.h"
 #include "sprite.h"
 
-typedef enum { ST_GRASS, ST_STONE, ST_SLATE, ST_CASTLE, ST_CHOICE, ST_COBBLE } Style;
+typedef enum { ST_GRASS, ST_STONE, ST_SLATE, ST_CASTLE, ST_CHOICE, ST_COBBLE, ST_SAND } Style;
 typedef struct { const char *name; Style style; int clouds; } Theme;
 
 static const Theme THEMES[] = {
     {"sky", ST_GRASS, 6}, {"meadow", ST_GRASS, 6}, {"sunset", ST_STONE, 4}, {"night", ST_SLATE, 0},
     {"castle", ST_CASTLE, 0}, {"choice", ST_CHOICE, 0}, {"picnic", ST_COBBLE, 0}, {"grave", ST_SLATE, 6},
-    {"graveGreen", ST_SLATE, 6}, {"hall", ST_CASTLE, 0},
+    {"graveGreen", ST_SLATE, 6}, {"hall", ST_CASTLE, 0}, {"desert", ST_SAND, 6},
 };
 
 static const Theme *theme_of(const char *name) {
@@ -311,13 +312,16 @@ void render_backdrop(const char *id, const char *theme, double t) {
 void render_level(const CjScene *s) {
     const Theme *th = theme_of(s->w->def->theme);
     const CjPlayer *p = &s->w->player;
-    double px = s->w->has_player ? p->x : 320;
+    double cx = s->w->cam.on ? s->w->cam.px + (s->w->cam.x - s->w->cam.px) * s->a : 0; /* wide levels: the camera */
+    double px = s->w->has_player ? p->x - cx : 320;
     spr_draw(spr("backgrounds", s->id), 0, 0, 0xffffffff);
     draw_clouds(s, th, px);
     draw_animated_back(s, th);
+    if (th->style == ST_SAND) desert_scenery(s->t, cx);
     if (s->dx) dx_draw_back(s->dx, s->t); /* level 2: the mushroom cloud */
-    plat_set_offset((float)s->ox, (float)s->oy);
-    draw_tiles(s, th);
+    plat_set_offset((float)(s->ox - cx), (float)s->oy);
+    if (th->style == ST_SAND) desert_ground(s->w, s->id, cx, s->t);
+    else draw_tiles(s, th);
     draw_props(s);
     draw_lava(s);
     draw_tile_fx(s, th);

@@ -29,3 +29,9 @@ graveGreen_2 0 0
 graveGreen_3 0 0
 graveGreen_4 0 0
 graveGreen_5 0 0
+desert_0 0 0
+desert_1 0 0
+desert_2 0 0
+desert_3 0 0
+desert_4 0 0
+desert_5 0 0
