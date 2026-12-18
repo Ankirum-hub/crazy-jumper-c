@@ -39,6 +39,11 @@
 #define BOSS_W 156
 #define BOSS_SPEED 60.0
 #define BULLET_SPEED 650.0  /* level 9's fireball */
+#define SKEL_SPEED 42.0     /* world 2: skeletons, drums of death, cacti (trunk half width, arm reach) */
+#define ROLLER_SPEED 95.0
+#define ROLLER_HIT 16.0
+#define CACTUS_HW 5.0
+#define CACTUS_ARM 11.0
 #define GHOST_AMP 16.0
 #define THRUST_GROWL 0.12
 #define THRUST_WIND 0.55
@@ -57,6 +62,10 @@
 #define CJ_MAX_BULLETS 4
 #define CJ_MAX_LEVERS 2
 #define CJ_MAX_SIGNS 2
+#define CJ_MAX_SKELS 12
+#define CJ_MAX_ROLLERS 8
+#define CJ_MAX_CACTI 16
+#define CJ_MAX_DECOS 8
 
 typedef struct {
     double x, y, w, h, vx, vy, px, py;
@@ -90,6 +99,14 @@ typedef struct { double x, y, px, py, vx; } CjBullet;   /* level 9's fireball, b
 typedef struct { double x, y; int on; } CjLever;
 typedef struct { double x, y; char text[64]; } CjSign;
 typedef struct { double x, y, px, vx, dist, tt, wait; int soaked; } CjBoss;
+/* world 2 (the desert): skeletons walking to and fro (x: middle of the feet, y: the ground under them); the rolling
+   drums of death (x, y: the axle, ang: their spin); cacti (x, y: the foot of the trunk); scenery (a secret scarab) */
+typedef struct { double x, y, px, x0, x1, vx, ph, jaw; int dir; } CjSkel;
+typedef struct { double x, y, px, x0, x1, vx, ang, pang; } CjRoller;
+typedef struct { double x, y, h; int arms; } CjCactus;
+typedef struct { double x, y; char kind[16]; } CjDeco;
+/* wide levels: the camera (x: the left edge of the screen in the level) follows him, or moves on at speed */
+typedef struct { double x, px, y, py, speed, delay, max, min; int on, follow; } CjCam;
 typedef struct { double fx, fy, ux, uy, tip_x, tip_y; } CjFork;
 typedef struct { double a, fx, fy, lift, roar, full, chew; } CjBossPose; /* full, chew: cheeks stuffed (level 10's death) */
 
@@ -98,13 +115,15 @@ typedef enum {
     CJ_EV_CRUMBLE, CJ_EV_CRUMBLED, CJ_EV_SLIP,
     CJ_EV_RICOCHET, CJ_EV_BAT_WAKE, CJ_EV_BAT_WARN, CJ_EV_BAT_DIVE,
     CJ_EV_GROWL, CJ_EV_LAUGH, CJ_EV_THRUST, CJ_EV_STOMP,
-    CJ_EV_LEVER, CJ_EV_NUKE, CJ_EV_VALVE, CJ_EV_PRINCESS
+    CJ_EV_LEVER, CJ_EV_NUKE, CJ_EV_VALVE, CJ_EV_PRINCESS,
+    CJ_EV_ROLLTURN
 } CjEventType;
 
 typedef enum {
     CJ_DIE_NONE, CJ_DIE_FALL, CJ_DIE_LAVA, CJ_DIE_SPEAR, CJ_DIE_TILE,
     CJ_DIE_PIT, CJ_DIE_STAKES, CJ_DIE_SPIKE,
     CJ_DIE_GHOST, CJ_DIE_BAT, CJ_DIE_BULLET, CJ_DIE_BOSS,
+    CJ_DIE_SKELETON, CJ_DIE_ROLLER, CJ_DIE_CACTUS, CJ_DIE_CRUSH,
     CJ_DIE_NUKE                 /* level 2: the blast at the end of the countdown (never from the physics) */
 } CjDeath;
 
@@ -157,12 +176,26 @@ typedef struct {
     int alarm;          /* level 2's countdown is running (exits sealed) */
     double alarm_t;
     int alarm_done;
+    CjCam cam;
+    CjSkel skels[CJ_MAX_SKELS];
+    int nskels;
+    CjRoller rollers[CJ_MAX_ROLLERS];
+    int nrollers;
+    CjCactus cacti[CJ_MAX_CACTI];
+    int ncacti;
+    CjDeco decos[CJ_MAX_DECOS];
+    int ndecos;
 } CjWorld;
 
 extern unsigned char CJ_SOLID[128], CJ_KILL[128], CJ_VIS[128];
 
 void world_init(CjWorld *w, const CjLevelDef *def);
 void world_step(CjWorld *w, const CjPlayInput *inp, double dt, CjEvents *ev);
+
+#define CJ_SKEL_HW 5.5
+#define CJ_SKEL_H 27
+#define CJ_ROLLER_R 13
+#define CJ_ROLLER_SPIKE 6
 
 /* exposed for tests and drawing */
 void world_clear_hazards(CjWorld *w);   /* the physics tests play the levels without foes */

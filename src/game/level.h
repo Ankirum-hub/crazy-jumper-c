@@ -20,6 +20,9 @@ typedef struct {
 typedef struct {
     char id[16], name[40], theme[24], next[16];
     int cols, rows;
+    int world;                    /* 1 or 2 */
+    int scroll, scroll_follow;    /* wide levels: the camera follows him (follow), or moves on at speed after delay */
+    double scroll_speed, scroll_delay;
     unsigned char tiles[CJ_ROWS * CJ_MAX_COLS];
     int nents;
     CjEnt ents[CJ_MAX_ENTS];
