@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: build-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   build:
     strategy:
@@ -19,6 +23,8 @@ jobs:
           - os: macos-latest
             name: Mac
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -67,29 +73,21 @@ jobs:
           esac
           ls -l out
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: CrazyJumper-${{ matrix.name }}
-          path: out/*
-
-  # the three builds as a pre-release per branch (Releases page of the repository)
-  publish:
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: out
-          merge-multiple: true
-      - name: Pre-release
+      # each build goes to the branch's pre-release (Releases page) as soon as it is ready,
+      # so a slow runner does not hold back the others
+      - name: Publish
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          tag="build-${BRANCH//\//-}"
-          gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
-          gh release create "$tag" out/* --repo "$GITHUB_REPOSITORY" --prerelease --target "$SHA" \
-            --title "Build: $BRANCH" --notes "Windows, Mac and Linux builds of $BRANCH (${SHA:0:7}). See README.txt inside."
+          prefix="build-${BRANCH//\//-}-"
+          tag="$prefix${SHA:0:7}"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --prerelease --target "$SHA" \
+            --title "Build: $BRANCH (${SHA:0:7})" \
+            --notes "Windows, Mac and Linux builds of $BRANCH. Each file appears when its build is done. See README.txt inside." || true
+          gh release upload "$tag" out/* --repo "$GITHUB_REPOSITORY" --clobber
+          for old in $(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName'); do
+            case "$old" in "$prefix"*) [ "$old" != "$tag" ] && gh release delete "$old" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true ;; esac
+          done
