@@ -88,3 +88,11 @@ void spr_draw_rect(CjSprite *s, double x, double y, double w, double h, CjColor 
     d.x = (float)x; d.y = (float)y; d.w = (float)w; d.h = (float)h;
     plat_draw_image_ex(s->image, NULL, &d, 0, 0, 0, tint, flags);
 }
+
+void spr_draw_sub(CjSprite *s, double u, double v, double uw, double vh, double x, double y, double angle, CjColor tint) {
+    CjRect src, d;
+    if (!s || s->image < 0) return;
+    src.x = (float)(u * 2); src.y = (float)(v * 2); src.w = (float)(uw * 2); src.h = (float)(vh * 2); /* images are 2x */
+    d.x = (float)(x - uw / 2); d.y = (float)(y - vh / 2); d.w = (float)uw; d.h = (float)vh;
+    plat_draw_image_ex(s->image, &src, &d, (float)angle, (float)(uw / 2), (float)(vh / 2), tint, 0);
+}

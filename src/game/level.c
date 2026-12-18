@@ -68,6 +68,11 @@ int level_parse(CjLevelDef *def, const char *id, const char *text, char *msg, in
         } else if (strncmp(p, "name ", 5) == 0) copy_field(def->name, sizeof def->name, p + 5, e);
         else if (strncmp(p, "theme ", 6) == 0) copy_field(def->theme, sizeof def->theme, p + 6, e);
         else if (strncmp(p, "next ", 5) == 0) copy_field(def->next, sizeof def->next, p + 5, e);
+        else if (strncmp(p, "world ", 6) == 0) def->world = atoi(p + 6);
+        else if (strncmp(p, "scroll ", 7) == 0) {
+            def->scroll = 1;
+            sscanf(p + 7, "%d %lf %lf", &def->scroll_follow, &def->scroll_speed, &def->scroll_delay);
+        }
         else if (strncmp(p, "tiles ", 6) == 0) {
             if (sscanf(p + 6, "%d %d", &def->cols, &def->rows) != 2 || def->cols < 1 || def->cols > CJ_MAX_COLS ||
                 def->rows != CJ_ROWS) {

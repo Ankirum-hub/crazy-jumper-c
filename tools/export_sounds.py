@@ -15,7 +15,7 @@ from playwright.async_api import async_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from export_sprites import page_html  # noqa: E402
 
-WORLD1 = ['jump', 'land', 'bonk', 'die', 'exit', 'click', 'lever', 'grind', 'stomp', 'fail', 'win', 'crown', 'kiss',
+WORLD1 = ['jump', 'land', 'crack', 'crumble', 'rollturn', 'bonk', 'die', 'exit', 'click', 'lever', 'grind', 'stomp', 'fail', 'win', 'crown', 'kiss',
           'squish', 'boing', 'nuke', 'bones', 'sizzle', 'melt', 'blub', 'growl', 'thrust', 'ignite', 'burn', 'poof',
           'valve', 'gurgle', 'burst', 'pour', 'chain', 'thud', 'clunk', 'stakes', 'grab', 'whistle', 'fizz', 'creak',
           'free', 'soul', 'gulp', 'evil', 'scream', 'miss', 'swoosh', 'stab', 'shing', 'pop', 'hmph', 'screech', 'flap',

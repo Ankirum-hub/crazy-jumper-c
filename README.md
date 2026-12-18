@@ -30,7 +30,7 @@ ctest --test-dir build
 ```
 
 `-DCJ_VENDOR_SDL=ON` downloads SDL2 and builds it in statically, as the release builds do (no DLL to ship).
-GitHub Actions builds Windows and Linux on every pull request (the macOS build was dropped; the CMake bundle setup is still there).
+GitHub Actions builds and tests Windows on every pull request (the Linux and macOS builds were dropped for now; the code still builds there).
 
 `./build/CrazyJumper --level L7` starts in a given level (L1 to L10, C1, C2) or screen (title, end); the game starts on the title screen. For checks, `--place 584,436` puts the explorer somewhere, `--screenshot shot.bmp --shot-time 1.5` saves a frame after 1.5 s of idle play, and `--press h@0.2,enter@1` presses keys at those times during it (left, right, up, down, space, enter, esc, p, r, h, o, m). With `--run-time 4` instead of a screenshot, the game plays live for 4 s with those presses, then quits (`SDL_AUDIODRIVER=disk` records what it plays).
 

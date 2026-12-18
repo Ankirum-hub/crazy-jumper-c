@@ -124,6 +124,9 @@ void fx_draw(const CjFx *f) {
         case FX_PART:
             spr_draw_ex(strcmp(p->part, "hat") == 0 ? spr("explorer", "hat_safari") : spr("death", p->part), p->x, p->y, p->rot, p->flip < 0 ? -1 : 1, 1, col_alpha(0xffffffff, fmin(1, a * 6)), 0);
             break;
+        case FX_CHUNK:
+            spr_draw_sub((CjSprite *)p->img, p->u, p->v, p->uw, p->vh, p->x, p->y, p->rot, col_alpha(p->color, fmin(1, a * 4)));
+            break;
         case FX_HAT:
             spr_draw_ex(spr("explorer", "hat_safari"), p->x, p->y, p->rot, p->flip < 0 ? -1 : 1, 1, col_alpha(0xffffffff, fmin(1, a * 3)), 0);
             break;

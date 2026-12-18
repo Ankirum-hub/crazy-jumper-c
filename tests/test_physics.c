@@ -23,6 +23,12 @@ static const char *cause_name(CjDeath c) {
     case CJ_DIE_BAT: return "bat";
     case CJ_DIE_BULLET: return "bullet";
     case CJ_DIE_BOSS: return "boss";
+    case CJ_DIE_SKELETON: return "skeleton";
+    case CJ_DIE_ROLLER: return "roller";
+    case CJ_DIE_CACTUS: return "cactus";
+    case CJ_DIE_CRUSH: return "crush";
+    case CJ_DIE_WATER: return "water";
+    case CJ_DIE_EAGLE: return "eagle";
     default: return "?";
     }
 }
@@ -38,6 +44,11 @@ static int hazard_values(const CjWorld *w, double *v) {
     for (i = 0; i < w->nbullets; i++) { v[n++] = w->bullets[i].x; v[n++] = w->bullets[i].vx; }
     if (w->has_boss) { v[n++] = w->boss.x; v[n++] = w->boss.tt; }
     v[n++] = w->alarm ? w->alarm_t : 0;
+    if (w->cam.on) v[n++] = w->cam.x;
+    for (i = 0; i < w->nskels; i++) v[n++] = w->skels[i].x;
+    for (i = 0; i < w->nrollers; i++) { v[n++] = w->rollers[i].x; v[n++] = w->rollers[i].ang; }
+    for (i = 0; i < w->ncrocs; i++) v[n++] = w->crocs[i].x;
+    for (i = 0; i < w->neagles; i++) { v[n++] = w->eagles[i].x; v[n++] = w->eagles[i].y; }
     return n;
 }
 
@@ -122,6 +133,11 @@ int main(void) {
     bad = replay(CJ_SOURCE_TESTS "/golden/hazards.txt", 1, &runs, &steps);
     printf("hazards: %d runs, %d steps compared\n", runs, steps);
     CHECK(runs > 30 && steps > 10000);
+    CHECK(bad == 0);
+    runs = steps = 0;
+    bad = replay(CJ_SOURCE_TESTS "/golden/desert.txt", 1, &runs, &steps); /* world 2: the camera, skeletons, drums */
+    printf("desert: %d runs, %d steps compared\n", runs, steps);
+    CHECK(runs == 16 && steps > 4000);
     CHECK(bad == 0);
     return TEST_END();
 }

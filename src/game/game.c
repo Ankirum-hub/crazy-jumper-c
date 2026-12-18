@@ -15,7 +15,7 @@
 #define DEATH_TIME 0.85   /* die() in game.js: the burst, then the level again (the special death scenes: step 4b) */
 #define EXIT_TIME 0.55    /* as onExit in game.js */
 
-static const char *LEVEL_ORDER[] = {"L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10"};
+static const char *LEVEL_ORDER[] = {"L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10", "D1", "D2"}; /* world 2: being ported */
 #define NLEVELS ((int)(sizeof LEVEL_ORDER / sizeof LEVEL_ORDER[0]))
 
 const char *game_next_level(const char *id) {
@@ -89,6 +89,7 @@ void game_go(CjGame *g, const char *id, int restart, int fast, double at_x, doub
         at_x = on ? p->x + p->w / 2 : 320;
         at_y = on ? p->y + p->h / 2 : 240;
     }
+    if (g->loaded && g->world.cam.on) at_x -= g->world.cam.x; /* wide levels: the iris is on screen */
     if (g->state == CJ_GS_PLAY || g->state == CJ_GS_INTRO) g->state = CJ_GS_FROZEN, g->frozen_kind[0] = 0;
     ir->phase = 1; ir->t = 0; ir->dur = fast ? 0.26 : 0.42; ir->x = at_x; ir->y = at_y;
     snprintf(ir->next, sizeof ir->next, "%s", id);
@@ -125,6 +126,69 @@ static void text_part(CjGame *g, const char *text, double x, double y, double vy
 static void take_dx(CjGame *g) {
     if (g->dx.flash > 0) { g->flash = fmax(g->flash, g->dx.flash); g->flash_col = g->dx.flash_col; g->dx.flash = 0; }
     if (g->dx.shake > 0) { g->shake = fmax(g->shake, g->dx.shake); g->dx.shake = 0; }
+}
+
+/* a crumbling platform (startCrumbleFx, endCrumbleFx): it cracks; then each block breaks into four chunks that tumble */
+static void crumble_start(CjGame *g, int ci) {
+    static CjWorld w0; /* the level as it was drawn before they went */
+    const CjWorld *w = &w0;
+    const CjCrumble *c = &g->world.crumbles[ci];
+    int i, j, k;
+    w0 = g->world;
+    for (i = 0; i < c->n; i++) w0.grid[c->cells[i][1] * w0.cols + c->cells[i][0]] = (unsigned char)c->code;
+    for (i = 0; i < c->n; i++) {
+        int tx = c->cells[i][0], ty = c->cells[i][1], mine = 0, up;
+        for (k = 0; k < c->n; k++) if (c->cells[k][0] == tx && c->cells[k][1] == ty - 1) mine = 1;
+        up = tile_code(w, tx, ty - 1);
+        g->crumb[ci][i].spr = render_tile_sprite(w, g->def.theme, tx, ty, &g->crumb[ci][i].tint);
+        g->crumb[ci][i].top = !mine && !CJ_VIS[up & 127];
+        { /* one jagged crack per block, drawn while it shakes */
+            int v = cj_rand() < 0.5;
+            for (k = 0; k <= 4; k++) {
+                double q = k / 4.0, *p = &g->crumb[ci][i].crack[k * 2];
+                p[0] = v ? tx * 16 + 5 + cj_rand() * 6 : tx * 16 + q * 16;
+                p[1] = v ? ty * 16 + q * 16 : ty * 16 + 5 + cj_rand() * 6;
+            }
+        }
+        for (j = 0; j < 2; j++) {
+            CjParticle *q = fx_spawn(&g->fx, FX_DOT, tx * 16 + 2 + cj_rand() * 12, ty * 16 + 15);
+            if (q) { q->vy = 30 + cj_rand() * 40; q->g = 700; q->life = 0.45; q->size = 0.8 + cj_rand() * 0.7; q->color = 0x463c50f2; }
+        }
+    }
+    sfx_play("crack");
+    if (g->save.rumble) plat_rumble(0.2f, 0.35f, 110);
+}
+static double ground_below(const CjWorld *w, double x0, double x1, double y) {
+    int ty, tx;
+    for (ty = (int)floor(y / 16); ty < CJ_ROWS; ty++)
+        for (tx = (int)floor(x0 / 16); tx <= (int)floor(x1 / 16); tx++)
+            if (solid_at(w, tx, ty)) return ty * 16;
+    return -1;
+}
+static void crumble_end(CjGame *g, int ci) {
+    const CjWorld *w = &g->world;
+    const CjCrumble *c = &w->crumbles[ci];
+    int i, j;
+    sfx_play("crumble");
+    if (g->save.rumble) plat_rumble(0.55f, 0.45f, 220);
+    g->shake = fmax(g->shake, 2.6);
+    for (i = 0; i < c->n; i++) {
+        int tx = c->cells[i][0], ty = c->cells[i][1], top = g->crumb[ci][i].top;
+        CjSprite *sp = g->crumb[ci][i].spr;
+        double fl = ground_below(w, tx * 16 + 2, tx * 16 + 14, ty * 16 + 16);
+        for (j = 0; j < 4 && sp; j++) {
+            int qx = (j % 2) * 8, qy = j < 2 ? 0 : 8, lip = top && qy == 0 ? 6 : 0;
+            double sx = tx * 16 + qx, sy = ty * 16 + qy - lip, sh = 8 + lip;
+            double u = sx - (tx * 16 + sp->ox), v = sy - (ty * 16 + sp->oy);
+            CjParticle *q;
+            if (v < 0) { sh += v; sy -= v; v = 0; } /* no lip drawn above this block */
+            if (!(q = fx_spawn(&g->fx, FX_CHUNK, sx + 4, sy + sh / 2))) break;
+            q->img = sp; q->u = u; q->v = v; q->uw = 8; q->vh = sh; q->color = g->crumb[ci][i].tint;
+            q->vx = (qx ? 1 : -1) * (12 + cj_rand() * 40); q->vy = -25 - cj_rand() * 45 + qy * 4; q->g = 980; q->drag = 0.2;
+            q->vr = (cj_rand() - 0.5) * 10; q->life = 1.1 + cj_rand() * 0.4; q->floor = fl >= 0 ? fl - 4 : 0;
+        }
+        fx_dust(&g->fx, tx * 16 + 8, ty * 16 + 10, 3, 14, 0xcec6daff);
+    }
 }
 
 /* the explorer bursts into pieces (die() in game.js); a death by the boss sends him back to level 9 */
@@ -342,6 +406,9 @@ static void step(CjGame *g, double dt) {
                 if (g->save.rumble) plat_rumble(0.35f, 0.1f, 420);
             }
             else if (e->type == CJ_EV_LAUGH) sfx_play("evil");
+            else if (e->type == CJ_EV_CRUMBLE && e->crumble >= 0) crumble_start(g, e->crumble);
+            else if (e->type == CJ_EV_CRUMBLED && e->crumble >= 0) crumble_end(g, e->crumble);
+            else if (e->type == CJ_EV_ROLLTURN) { sfx_play("rollturn"); fx_dust(&g->fx, e->x, e->y, 5, 16, 0xfae1afff); }
             else if (e->type == CJ_EV_BAT_WAKE) { sfx_play("flap"); sfx_play("screech"); }
             else if (e->type == CJ_EV_BAT_WARN) sfx_play("screech");
             else if (e->type == CJ_EV_BAT_DIVE) { sfx_play("swoosh"); sfx_play("flap"); }
@@ -378,7 +445,7 @@ static void step(CjGame *g, double dt) {
             game_go(g, g->next_id, strcmp(g->next_id, g->level_id) == 0, 1, p->x + p->w / 2, p->y + p->h / 2);
         } else if (g->state == CJ_GS_ENDING) {
             finale_update(&g->fin, &g->world, &g->fx, dt);
-            if (finale_done(&g->fin) && g->overlay == CJ_OV_NONE && !g->iris.phase) menu_ending(g); /* world 2's story is not in the prototype */
+            if (finale_done(&g->fin) && g->overlay == CJ_OV_NONE && !g->iris.phase) game_go(g, "D1", 0, 0, 320, 300); /* on to world 2 (its kidnapping cutscene: later, as a speedrun skips it) */
         } else if (g->state == CJ_GS_EXITING && g->state_t >= EXIT_TIME && !g->iris.phase) {
             game_go(g, g->next_id, 0, 0, g->exit_x, g->exit_y);
             if (strcmp(g->next_id, "L4") == 0) menu_story_l4(g);
@@ -477,6 +544,8 @@ void game_render(CjGame *g) {
         sc.draw_player = g->state != CJ_GS_DYING;
         sc.player_scale = g->state == CJ_GS_EXITING ? fmax(0, 1 - g->state_t * 2.2) : 1;
         sc.fin = &g->fin;
+        sc.crumb = (const CjCrumbLook (*)[CJ_MAX_CELLS])g->crumb;
+        sc.live = g->state == CJ_GS_PLAY;
         if (g->state == CJ_GS_DYING && g->dx.kind != DX_NONE) {
             sc.dx = &g->dx;
             if (g->dx.kind == DX_SOUL) sc.fx_ghost = g->dx.who + 1;

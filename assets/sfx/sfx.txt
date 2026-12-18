@@ -12,8 +12,10 @@ chain 0.92150
 chomp 0.20897
 click 0.04487
 clunk 0.37425
+crack 0.43487
 creak 0.04918
 crown 0.19886
+crumble 0.38926
 crunch 0.30946
 die 0.18831
 evil 0.38072
@@ -39,6 +41,7 @@ nuke 1.29794
 poof 0.33309
 pop 0.26208
 pour 0.25095
+rollturn 0.13495
 scream 0.33590
 screech 0.14937
 shing 0.46660

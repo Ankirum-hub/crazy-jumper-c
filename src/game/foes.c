@@ -1,5 +1,6 @@
 #include "foes.h"
 #include "death.h"
+#include "desert.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -218,6 +219,7 @@ void foes_draw_mid(const CjScene *s) {
         const CjGhost *g = &w->ghosts[i];
         if (s->fx_ghost != i + 1) foes_draw_ghost(lerp(g->px, g->x, a), lerp(g->py, g->y, a), g->dir, t, i * 2.1, suit, 1, 0);
     }
+    desert_foes(w, a, t);
     for (i = 0; i < w->nbullets; i++) {
         const CjBullet *b = &w->bullets[i];
         double x = lerp(b->px, b->x, a), y = lerp(b->py, b->y, a);
@@ -228,6 +230,7 @@ void foes_draw_mid(const CjScene *s) {
 
 void foes_draw_front(const CjScene *s) {
     int i;
+    desert_sky(s->w, s->a, s->t); /* 2-2: eagles over the explorer */
     for (i = 0; i < s->w->nbats; i++) {
         const CjBat *b = &s->w->bats[i];
         if (s->fx_bat != i + 1) draw_bat(b, lerp(b->px, b->x, s->a), lerp(b->py, b->y, s->a), s->t);

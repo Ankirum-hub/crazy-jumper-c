@@ -8,16 +8,17 @@
 
 #include "cj.h"
 #include "death.h"
+#include "desert.h"
 #include "draw.h"
 #include "sprite.h"
 
-typedef enum { ST_GRASS, ST_STONE, ST_SLATE, ST_CASTLE, ST_CHOICE, ST_COBBLE } Style;
+typedef enum { ST_GRASS, ST_STONE, ST_SLATE, ST_CASTLE, ST_CHOICE, ST_COBBLE, ST_SAND } Style;
 typedef struct { const char *name; Style style; int clouds; } Theme;
 
 static const Theme THEMES[] = {
     {"sky", ST_GRASS, 6}, {"meadow", ST_GRASS, 6}, {"sunset", ST_STONE, 4}, {"night", ST_SLATE, 0},
     {"castle", ST_CASTLE, 0}, {"choice", ST_CHOICE, 0}, {"picnic", ST_COBBLE, 0}, {"grave", ST_SLATE, 6},
-    {"graveGreen", ST_SLATE, 6}, {"hall", ST_CASTLE, 0},
+    {"graveGreen", ST_SLATE, 6}, {"hall", ST_CASTLE, 0}, {"desert", ST_SAND, 6},
 };
 
 static const Theme *theme_of(const char *name) {
@@ -113,6 +114,28 @@ static int vis_at(const CjWorld *w, int tx, int ty, int outside) {
     return CJ_VIS[w->grid[ty * w->cols + tx] & 127];
 }
 
+/* the sprite of block (tx, ty) and its tint, as draw_tiles draws it (NULL: none) */
+static CjSprite *tile_sprite(const CjWorld *w, const Theme *th, int tx, int ty, CjColor *tint) {
+    char name[48];
+    int mask, v, depth = 0;
+    *tint = 0xffffffff;
+    if (!CJ_VIS[w->grid[ty * w->cols + tx] & 127]) return NULL;
+    mask = vis_at(w, tx, ty - 1, 1) | vis_at(w, tx + 1, ty, 1) << 1 | vis_at(w, tx, ty + 1, 1) << 2 | vis_at(w, tx - 1, ty, 1) << 3;
+    v = (int)(hash2(tx, ty) * 4) & 3;
+    if (th->style == ST_GRASS || th->style == ST_SLATE) { /* deep under other blocks: darker */
+        while (depth < 5 && vis_at(w, tx, ty - depth - 1, 0)) depth++;
+        if (depth) { int k = (int)(255 * (1 - fmin(0.3, depth * 0.07)) + 0.5); *tint = CJ_RGBA(k, k, k, 255); }
+    }
+    snprintf(name, sizeof name, "m%d_v%d", mask, v);
+    { char group[48]; snprintf(group, sizeof group, "tiles/%s", th->name); return spr(group, name); }
+}
+CjSprite *render_tile_sprite(const CjWorld *w, const char *theme, int tx, int ty, CjColor *tint) {
+    const Theme *th = theme_of(theme);
+    *tint = 0xffffffff;
+    if (th->style == ST_CHOICE || th->style == ST_SAND) return NULL;
+    return tile_sprite(w, th, tx, ty, tint);
+}
+
 static void draw_tiles(const CjScene *s, const Theme *th) {
     const CjWorld *w = s->w;
     char group[48];
@@ -151,6 +174,25 @@ static void draw_tiles(const CjScene *s, const Theme *th) {
             }
             spr_draw(sp[mask * 4 + v], tx * 16, ty * 16, tint);
         }
+}
+
+/* blocks about to give way: shaking harder and harder, cracked (drawCrumbling) */
+static void draw_crumbling(const CjScene *s) {
+    int ci, i;
+    if (!s->crumb) return;
+    for (ci = 0; ci < s->w->ncrumbles; ci++) {
+        const CjCrumble *c = &s->w->crumbles[ci];
+        double k = fmin(1, c->t / CRUMBLE_DELAY), jx = s->live ? (cj_rand() - 0.5) * (1 + 2 * k) : 0, jy = s->live ? cj_rand() * 1.4 * k : 0;
+        if (c->done) continue;
+        for (i = 0; i < c->n; i++) {
+            const CjCrumbLook *L = &s->crumb[ci][i];
+            double p[10];
+            int j;
+            spr_draw(L->spr, c->cells[i][0] * 16 + jx, c->cells[i][1] * 16 + jy, L->tint);
+            for (j = 0; j < 5; j++) { p[j * 2] = L->crack[j * 2] + jx; p[j * 2 + 1] = L->crack[j * 2 + 1] + jy; }
+            draw_polyline(p, 5, 1.1, col_alpha(0x160e20ff, 0.45 + 0.45 * k), 0);
+        }
+    }
 }
 
 static void draw_tile_fx(const CjScene *s, const Theme *th) {
@@ -311,13 +353,17 @@ void render_backdrop(const char *id, const char *theme, double t) {
 void render_level(const CjScene *s) {
     const Theme *th = theme_of(s->w->def->theme);
     const CjPlayer *p = &s->w->player;
-    double px = s->w->has_player ? p->x : 320;
+    double cx = s->w->cam.on ? s->w->cam.px + (s->w->cam.x - s->w->cam.px) * s->a : 0; /* wide levels: the camera */
+    double px = s->w->has_player ? p->x - cx : 320;
     spr_draw(spr("backgrounds", s->id), 0, 0, 0xffffffff);
     draw_clouds(s, th, px);
     draw_animated_back(s, th);
+    if (th->style == ST_SAND) desert_scenery(s->t, cx);
     if (s->dx) dx_draw_back(s->dx, s->t); /* level 2: the mushroom cloud */
-    plat_set_offset((float)s->ox, (float)s->oy);
-    draw_tiles(s, th);
+    plat_set_offset((float)(s->ox - cx), (float)s->oy);
+    if (th->style == ST_SAND) desert_ground(s->w, s->id, cx, s->t);
+    else draw_tiles(s, th);
+    draw_crumbling(s);
     draw_props(s);
     draw_lava(s);
     draw_tile_fx(s, th);

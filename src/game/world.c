@@ -90,13 +90,24 @@ static void make_player(CjPlayer *p, double sx, double sy) {
     p->h = PHYS_H;
     p->facing = 1;
     p->grace = PHYS_GRACE;
+    p->ride = -1;
     p->px = p->x;
     p->py = p->y;
+}
+
+static int croc_under(const CjWorld *w, const CjPlayer *p) { /* the crocodile he stands on, or -1 */
+    int i;
+    for (i = 0; i < w->ncrocs; i++) {
+        const CjCroc *c = &w->crocs[i];
+        if (fabs(p->y + p->h - c->top) < 0.01 && p->x + p->w > c->x - CROC_HW && p->x < c->x + CROC_HW) return i;
+    }
+    return -1;
 }
 
 int grounded(const CjWorld *w, const CjPlayer *p) {
     double feet = p->y + p->h;
     int ty = (int)js_round(feet / TILE), x0, x1, tx;
+    if (w->ncrocs && croc_under(w, p) >= 0) return 1; /* standing on a crocodile's back */
     if (fabs(feet - ty * TILE) > 0.01) return 0;
     x0 = (int)floor(p->x / TILE);
     x1 = (int)floor((p->x + p->w - 0.001) / TILE);
@@ -132,7 +143,11 @@ static int move_y(const CjWorld *w, CjPlayer *p, double dy) {
         ty = (int)floor((ny + p->h - 0.001) / TILE);
         for (tx = x0; tx <= x1; tx++)
             if (solid_at(w, tx, ty)) { p->y = ty * TILE - p->h; return 1; }
-        /* world 2 adds crocodiles, ledges and lifts here */
+        for (tx = 0; tx < w->ncrocs; tx++) { /* a crocodile's back is a floor, from above only */
+            const CjCroc *c = &w->crocs[tx];
+            if (p->x + p->w > c->x - CROC_HW && p->x < c->x + CROC_HW && p->y + p->h <= c->top + 0.5 && ny + p->h >= c->top) { p->y = c->top - p->h; p->ride = tx; return 1; }
+        }
+        /* world 2 adds ledges and lifts here */
     } else {
         int hit = 0, k, s;
         ty = (int)floor(ny / TILE);
@@ -201,6 +216,80 @@ void world_step_player(const CjWorld *w, CjPlayer *p, const CjPlayInput *inp, do
 
 /* ---------- world ---------- */
 
+/* ---------- world 2: the camera of the wide levels, the desert's foes ---------- */
+
+static void step_camera(CjWorld *w, double dt) {
+    CjCam *c = &w->cam;
+    if (!c->on) return;
+    c->px = c->x; c->py = c->y;
+    if (!c->follow && w->t >= c->delay) c->x = fmin(c->max, c->x + c->speed * dt);
+}
+static void follow_camera(CjWorld *w, const CjPlayer *p) { /* keeps him in the middle band of the screen */
+    CjCam *c = &w->cam;
+    double cx = p->x + p->w / 2;
+    if (!c->on || !c->follow) return;
+    if (cx > c->x + 340) c->x = cx - 340; else if (cx < c->x + 260) c->x = cx - 260;
+    c->x = fmax(c->min, fmin(c->max, c->x));
+}
+/* keeps him on screen: the right edge stops him, the left edge pushes him along; pushed against a wall he is crushed */
+static int screen_edges(const CjWorld *w, CjPlayer *p) {
+    const CjCam *c = &w->cam;
+    if (!c->on) return 0;
+    if (p->x + p->w > c->x + 640) { p->x = c->x + 640 - p->w; if (p->vx > 0) p->vx = 0; }
+    if (p->x < c->x) {
+        move_x(w, p, c->x - p->x);
+        if (p->vx < 0) p->vx = 0;
+        if (p->x < c->x - 0.5) return 1;
+    }
+    return 0;
+}
+/* a skeleton walks between its bounds, turning round at them and at any wall in its way */
+static void step_skeleton(const CjWorld *w, CjSkel *s, double dt) {
+    double d, front;
+    int wall;
+    s->px = s->x;
+    s->x += s->vx * dt;
+    d = sgn(s->vx); front = s->x + d * (CJ_SKEL_HW + 2);
+    wall = solid_at(w, (int)floor(front / TILE), (int)floor((s->y - 8) / TILE));
+    if ((d < 0 && s->x <= s->x0) || (d > 0 && s->x >= s->x1) || wall) {
+        s->x = d < 0 ? fmax(s->x, s->x0) : fmin(s->x, s->x1);
+        if (wall) s->x = s->px;
+        s->vx = -s->vx;
+    }
+    if (s->vx != 0) s->dir = s->vx > 0 ? 1 : -1;
+    s->ph += fabs(s->x - s->px) * 0.16;
+}
+/* a drum of death rolls to and fro (its spin follows the ground it covers) */
+static void step_roller(CjRoller *r, double dt, CjEvents *ev) {
+    r->px = r->x; r->pang = r->ang;
+    r->x += r->vx * dt;
+    if ((r->vx < 0 && r->x <= r->x0) || (r->vx > 0 && r->x >= r->x1)) {
+        CjEvent e = event(CJ_EV_ROLLTURN);
+        r->x = r->vx < 0 ? r->x0 : r->x1; r->vx = -r->vx;
+        e.x = r->x; e.y = r->y + CJ_ROLLER_R + CJ_ROLLER_SPIKE - 1;
+        push(ev, &e);
+    }
+    r->ang += (r->x - r->px) / (CJ_ROLLER_R + CJ_ROLLER_SPIKE * 0.5);
+}
+static void step_croc(CjCroc *c, double dt) {
+    c->px = c->x; c->x += c->vx * dt;
+    if ((c->vx < 0 && c->x <= c->x0) || (c->vx > 0 && c->x >= c->x1)) { c->x = c->vx < 0 ? c->x0 : c->x1; c->vx = -c->vx; }
+    if (c->vx != 0) c->dir = c->vx > 0 ? 1 : -1;
+}
+/* an eagle flies to and fro, swooping down and up again along a zigzag */
+static void step_eagle(CjEagle *e, double dt) {
+    double u, tri;
+    e->px = e->x; e->py = e->y; e->x += e->vx * dt;
+    if ((e->vx < 0 && e->x <= e->x0) || (e->vx > 0 && e->x >= e->x1)) { e->x = e->vx < 0 ? e->x0 : e->x1; e->vx = -e->vx; }
+    u = fmod((e->x - e->x0) / e->per, 1); tri = u < 0.5 ? u * 2 : 2 - u * 2; /* 0 high .. 1 low */
+    e->y = e->base + e->amp * tri;
+    if (e->vx != 0) e->dir = e->vx > 0 ? 1 : -1;
+}
+static int cactus_hits(const CjCactus *c, double hx, double hy, double hw, double hh) {
+    if (overlap(hx, hy, hw, hh, c->x - CACTUS_HW, c->y - c->h, CACTUS_HW * 2, c->h)) return 1;
+    return c->arms > 0 && overlap(hx, hy, hw, hh, c->x - CACTUS_ARM, c->y - c->h * 0.72, CACTUS_ARM * 2, 8);
+}
+
 void world_init(CjWorld *w, const CjLevelDef *def) {
     int cols = def->cols, tx, i, k;
     tables_init();
@@ -263,17 +352,68 @@ void world_init(CjWorld *w, const CjLevelDef *def) {
         } else if (strcmp(e->kind, "princess") == 0) { w->has_princess = 1; w->princess_x = x; w->princess_y = y; }
         else if (strcmp(e->kind, "valve") == 0) { w->has_valve = 1; w->valve_x = x; w->valve_y = y; }
         else if (strcmp(e->kind, "cage") == 0) { w->has_cage = 1; w->cage_x = x; w->cage_y = y; }
+        else if (strcmp(e->kind, "skeleton") == 0 && w->nskels < CJ_MAX_SKELS) {
+            CjSkel *k = &w->skels[w->nskels];
+            double sp = ent_num(e, 4, 0), d = ent_num(e, 5, 0);
+            if (sp == 0) sp = SKEL_SPEED;
+            if (d == 0) d = 1;
+            memset(k, 0, sizeof *k);
+            k->x = k->px = x + 16; k->y = y + 32; k->x0 = ent_num(e, 2, 0); k->x1 = ent_num(e, 3, 0);
+            k->vx = sp * d; k->dir = d < 0 ? -1 : 1; k->ph = w->nskels * 1.9;
+            w->nskels++;
+        } else if (strcmp(e->kind, "roller") == 0 && w->nrollers < CJ_MAX_ROLLERS) {
+            CjRoller *r = &w->rollers[w->nrollers++];
+            double sp = ent_num(e, 4, 0), d = ent_num(e, 5, 0);
+            if (sp == 0) sp = ROLLER_SPEED;
+            if (d == 0) d = 1;
+            memset(r, 0, sizeof *r);
+            r->x = r->px = x + 16; r->y = y + 32 - CJ_ROLLER_R - CJ_ROLLER_SPIKE + 1; r->x0 = ent_num(e, 2, 0); r->x1 = ent_num(e, 3, 0);
+            r->vx = sp * d;
+        } else if (strcmp(e->kind, "cactus") == 0 && w->ncacti < CJ_MAX_CACTI) {
+            CjCactus *c = &w->cacti[w->ncacti++];
+            c->x = x + 16; c->y = y + 32; c->h = ent_num(e, 2, 30); c->arms = (int)ent_num(e, 3, 1);
+        } else if (strcmp(e->kind, "croc") == 0 && w->ncrocs < CJ_MAX_CROCS) {
+            CjCroc *c = &w->crocs[w->ncrocs];
+            double sp = ent_num(e, 4, 0), d = ent_num(e, 5, 0);
+            if (sp == 0) sp = CROC_SPEED;
+            if (d == 0) d = 1;
+            c->x = c->px = x + 16; c->y = y + 32; c->top = y + 32 - CROC_BACK; c->x0 = ent_num(e, 2, 0); c->x1 = ent_num(e, 3, 0);
+            c->vx = sp * d; c->dir = d < 0 ? -1 : 1; c->ph = w->ncrocs * 2.3;
+            w->ncrocs++;
+        } else if (strcmp(e->kind, "eagle") == 0 && w->neagles < CJ_MAX_EAGLES) {
+            CjEagle *g = &w->eagles[w->neagles];
+            double sp = ent_num(e, 4, 0);
+            if (sp == 0) sp = EAGLE_SPEED;
+            g->x = g->px = x + 16; g->y = g->py = y + 16; g->x0 = ent_num(e, 2, 0); g->x1 = ent_num(e, 3, 0); g->vx = sp;
+            g->base = y + 16; g->amp = ent_num(e, 5, 0); g->per = ent_num(e, 6, 0);
+            if (g->amp == 0) g->amp = 90;
+            if (g->per == 0) g->per = 150;
+            g->dir = 1; g->ph = w->neagles * 1.3;
+            w->neagles++;
+        } else if (strcmp(e->kind, "deco") == 0 && w->ndecos < CJ_MAX_DECOS) {
+            CjDeco *d = &w->decos[w->ndecos++];
+            d->x = x; d->y = y; snprintf(d->kind, sizeof d->kind, "%s", e->str[2]);
+        }
+    }
+    for (tx = 0; tx < cols; tx++) /* world 2: the surface of the water */
+        if (w->grid[(ROWS - 2) * cols + tx] == 'W') { w->has_water = 1; w->water = (ROWS - 2) * TILE; break; }
+    if (def->scroll) {
+        memset(&w->cam, 0, sizeof w->cam);
+        w->cam.on = 1; w->cam.follow = def->scroll_follow; w->cam.speed = def->scroll_speed; w->cam.delay = def->scroll_delay;
+        w->cam.max = cols * TILE - 640;
     }
     if (w->has_player) {
         make_player(&w->player, w->spawn_x, w->spawn_y);
         w->player.on_ground = grounded(w, &w->player);
         for (i = 0; i < w->nghosts; i++) w->ghosts[i].ph = w->spawn_x > w->ghosts[i].x0 ? M_PI : 0; /* ghosts first drift away from the spawn */
+        if (w->cam.follow) { follow_camera(w, &w->player); w->cam.px = w->cam.x; }
     }
 }
 
 void world_clear_hazards(CjWorld *w) {
     w->nghosts = w->nbats = w->nbullets = w->nlevers = 0;
     w->has_boss = w->has_valve = w->has_princess = 0;
+    w->nskels = w->nrollers = w->ncacti = w->ncrocs = w->neagles = 0;
 }
 
 /* ---------- level 10: the boss's pose and hit shapes ---------- */
@@ -392,6 +532,7 @@ static int start_crumble(CjWorld *w, int tx0, int ty0, CjEvents *ev, int instant
     ci = w->ncrumbles++;
     c = &w->crumbles[ci];
     memset(c, 0, sizeof *c);
+    c->code = code;
     w->grid[ty0 * w->cols + tx0] = TRAP_GO;
     stack[sp][0] = tx0; stack[sp][1] = ty0; sp++;
     while (sp > 0) {
@@ -613,6 +754,10 @@ static void update_hazards(CjWorld *w, double dt, CjEvents *ev) {
     for (i = 0; i < w->ncrumbles; i++)
         if (!w->crumbles[i].done && (w->crumbles[i].t += dt) >= CRUMBLE_DELAY) finish_crumble(w, i, ev);
     if (w->has_boss) step_boss(w, dt, ev);
+    for (i = 0; i < w->nskels; i++) step_skeleton(w, &w->skels[i], dt);
+    for (i = 0; i < w->nrollers; i++) step_roller(&w->rollers[i], dt, ev);
+    for (i = 0; i < w->ncrocs; i++) step_croc(&w->crocs[i], dt);
+    for (i = 0; i < w->neagles; i++) step_eagle(&w->eagles[i], dt);
 }
 
 /* level 2: the red lever sounds the alarm and a little bunker rises over the exit sign, sealing it */
@@ -641,10 +786,17 @@ void world_step(CjWorld *w, const CjPlayInput *inp, double dt, CjEvents *ev) {
     ev->n = 0;
     w->t += dt;
     update_hazards(w, dt, ev);
+    step_camera(w, dt);
     if (!w->has_player) return;
+    if (p->on_ground && p->ride >= 0 && p->ride < w->ncrocs) { /* carried along on a crocodile's back */
+        const CjCroc *c = &w->crocs[p->ride];
+        move_x(w, p, c->x - c->px); p->y = c->top - p->h;
+    }
     if (w->alarm && !w->alarm_done && (w->alarm_t += dt) >= ALARM_TIME) { w->alarm_done = 1; push_type(ev, CJ_EV_NUKE); return; }
 
     pe = step_player(w, p, inp, dt);
+    p->ride = p->on_ground && w->ncrocs ? croc_under(w, p) : -1;
+    follow_camera(w, p);
     if (pe.jump) push_type(ev, CJ_EV_JUMP);
     if (pe.has_land) { CjEvent e = event(CJ_EV_LAND); e.v = pe.land; push(ev, &e); }
     if (pe.bonk) push_type(ev, CJ_EV_BONK);
@@ -689,6 +841,14 @@ void world_step(CjWorld *w, const CjPlayInput *inp, double dt, CjEvents *ev) {
         }
         if (p->on_ground && slip_into_hole(w, p)) push_type(ev, CJ_EV_SLIP);
     }
+    if (screen_edges(w, p)) { die(ev, CJ_DIE_CRUSH); return; }
+    if (w->has_water && p->y + p->h > w->water + 5 && rect_touches_char(w, p->x + 2, p->y + p->h - 4, p->w - 4, 4, 'W')) {
+        int best = -1; /* in the water: the nearest crocodile comes for him */
+        double bd = 1e9;
+        for (i = 0; i < w->ncrocs; i++) { double d = fabs(w->crocs[i].x - (p->x + p->w / 2)); if (d < bd) { bd = d; best = i; } }
+        die_who(ev, CJ_DIE_WATER, best);
+        return;
+    }
     if (pe.fell) { die(ev, CJ_DIE_FALL); return; }
     if (rect_hits(w, p->x + 2, p->y + 3, p->w - 4, p->h - 5, CJ_KILL)) {
         int lava = rect_touches_char(w, p->x + 2, p->y + 3, p->w - 4, p->h - 5, LAVA);
@@ -706,6 +866,16 @@ void world_step(CjWorld *w, const CjPlayInput *inp, double dt, CjEvents *ev) {
         for (i = 0; i < w->nbullets; i++)
             if (ellipse_rect(w->bullets[i].x, w->bullets[i].y, 4.5, 4.5, hx, hy, hw, hh)) { die_who(ev, CJ_DIE_BULLET, i); return; }
         if (w->has_boss && !w->boss.soaked && boss_hits(&w->boss, hx, hy, hw, hh)) { die(ev, CJ_DIE_BOSS); return; }
+        for (i = 0; i < w->nskels; i++) {
+            const CjSkel *k = &w->skels[i];
+            if (overlap(hx, hy, hw, hh, k->x - CJ_SKEL_HW, k->y - CJ_SKEL_H, CJ_SKEL_HW * 2, CJ_SKEL_H)) { die_who(ev, CJ_DIE_SKELETON, i); return; }
+        }
+        for (i = 0; i < w->nrollers; i++)
+            if (ellipse_rect(w->rollers[i].x, w->rollers[i].y, ROLLER_HIT, ROLLER_HIT, hx, hy, hw, hh)) { die_who(ev, CJ_DIE_ROLLER, i); return; }
+        for (i = 0; i < w->ncacti; i++)
+            if (cactus_hits(&w->cacti[i], hx, hy, hw, hh)) { die_who(ev, CJ_DIE_CACTUS, i); return; }
+        for (i = 0; i < w->neagles; i++)
+            if (ellipse_rect(w->eagles[i].x, w->eagles[i].y, EAGLE_RX, EAGLE_RY, hx, hy, hw, hh)) { die_who(ev, CJ_DIE_EAGLE, i); return; }
     }
     if (!w->alarm) {
         for (i = 0; i < w->nexits; i++) {
