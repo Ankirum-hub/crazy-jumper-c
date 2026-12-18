@@ -312,6 +312,22 @@ sprite('ui', 'skull', [-8, -8, 8, 8], g => drawSkull(g, 0, 0, 1));
 sprite('ui', 'locked', [-2, -2, 420, 50], g => drawLockedRun(g, { x: 0, y: 0, w: 160, h: 48 }, false));
 sprite('ui', 'locked_focus', [-2, -2, 480, 50], g => drawLockedRun(g, { x: 0, y: 0, w: 160, h: 48 }, true));
 
+/* ---- the special death scenes (group death) ----
+   Bones, the skeleton (its jaw dropping), the burnt hat, the ash heap, a bead of sweat, the bat feeding (wings
+   fluttering, belly swelling with plump) and flying off gorged. The rest (flames, tints, the melt, the soul) is drawn
+   by the C code itself. */
+sprite('death', 'bone', [-6, -3, 6, 3], g => drawBonePart(g, 'bone', 7));
+for (const k of ['pelvis', 'ribs', 'skull']) sprite('death', k, [-12, -12, 12, 12], g => drawBonePart(g, k, 1));
+const SPR_JAW = 5; /* skeleton in the shock pose, facing right, (0, 0) the middle of his feet; jaw j / (SPR_JAW - 1) */
+for (let j = 0; j < SPR_JAW; j++) sprite('death', `skel${j}`, [-18, -40, 18, 6], g => drawSkeleton(g, 0, 0, { facing: 1, pose: 'shock', jaw: j / (SPR_JAW - 1) }));
+sprite('death', 'hat_burnt', [-16, -16, 16, 8], g => drawHat(g, 0.72, 'none'));
+sprite('death', 'ash_heap', [-18, -12, 18, 6], g => drawAshHeap(g, 0, 0, 1, 0, 0));
+sprite('death', 'sweat', [-4, -5, 4, 3], g => drawSweat(g, 0, 0, 1));
+const SPR_FEED_P = 6, SPR_FEED_F = 8; /* feeding: plump p / (SPR_FEED_P - 1), wings sin(t * 9) */
+for (let p = 0; p < SPR_FEED_P; p++) for (let i = 0; i < SPR_FEED_F; i++)
+  sprite('death', `bat_feed${p}_${i}`, [-26, -26, 26, 26], g => drawBat(g, 0, 0, i / SPR_FEED_F * TAU / 9, 1, 'feed', p / (SPR_FEED_P - 1)));
+for (let i = 0; i < SPR_BAT_FRAMES; i++) sprite('death', `bat_fat${i}`, [-26, -26, 26, 26], g => drawBat(g, 0, 0, i / SPR_BAT_FRAMES * TAU / 19, 1, 'fly', 1));
+
 window.__sprites = {
   list: groups => Object.keys(SPR).filter(k => !groups.length || groups.some(g => k === g || k.startsWith(g + '/')))
     .flatMap(k => SPR[k].map(j => [k, j.name])),

@@ -5,7 +5,8 @@
 #include "../platform/platform.h"
 #include "font.h"
 
-typedef enum { FX_DOT, FX_DUST, FX_SPARK, FX_RING, FX_BUBBLE, FX_SMOKE, FX_PIECE, FX_TEXT, FX_HEART, FX_CONFETTI, FX_RIPPLE } CjFxKind;
+typedef enum { FX_DOT, FX_DUST, FX_SPARK, FX_RING, FX_BUBBLE, FX_SMOKE, FX_PIECE, FX_TEXT, FX_HEART, FX_CONFETTI, FX_RIPPLE,
+               FX_PART, FX_HAT } CjFxKind;   /* a loose bone (death/<part>), the hat knocked off */
 
 typedef struct {
     CjFxKind kind;
@@ -14,6 +15,8 @@ typedef struct {
     double floor;        /* > 0: lands and bounces there */
     CjColor color;
     char text[8];        /* FX_TEXT */
+    const char *part;    /* FX_PART: bone, pelvis, ribs, skull */
+    int flip;            /* FX_PART, FX_HAT: -1 mirrored */
 } CjParticle;
 
 #define CJ_MAX_PARTICLES 600

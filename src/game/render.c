@@ -1,4 +1,5 @@
 #include "render.h"
+
 #include "foes.h"
 
 #include <math.h>
@@ -6,6 +7,7 @@
 #include <string.h>
 
 #include "cj.h"
+#include "death.h"
 #include "draw.h"
 #include "sprite.h"
 
@@ -325,6 +327,7 @@ void render_level(const CjScene *s) {
     if (s->fin->carry) finale_draw_carry(s->fin, s->w, s->t);
     else if (s->draw_player && s->w->has_player) draw_player(s);
     foes_draw_front(s);
+    if (s->dx) dx_draw(s->dx, s->w, s->t);
     fx_draw(s->fx);
     plat_set_offset(0, 0);
 }

@@ -18,6 +18,8 @@ typedef struct {
     double player_scale;  /* shrinks as he goes through an exit */
     double ox, oy;        /* screen shake: the level moves, the sky behind it does not */
     const CjFinale *fin;  /* level 10's finale (never NULL) */
+    int fx_ghost, fx_bat; /* 1 + the index of the ghost or bat that a death scene draws itself; 0: none */
+    const struct CjDx *dx; /* the special death scene, drawn over the foes (NULL: none) */
 } CjScene;
 
 void render_level(const CjScene *s);

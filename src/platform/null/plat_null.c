@@ -24,6 +24,10 @@ void plat_draw_triangles(int image, const CjVertex *v, int nv, const int *idx, i
 void plat_fill_rect(const CjRect *r, CjColor c) { (void)r; (void)c; }
 void plat_clear(CjColor c) { (void)c; }
 void plat_set_offset(float x, float y) { (void)x; (void)y; }
+void plat_clip(const CjRect *r) { (void)r; }
+int  plat_layer(int w, int h) { (void)w; (void)h; return -1; }
+void plat_layer_begin(int layer) { (void)layer; }
+void plat_layer_end(void) {}
 
 long plat_read_asset(const char *path, char **out) {
     char full[1024];

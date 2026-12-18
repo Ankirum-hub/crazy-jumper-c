@@ -125,19 +125,36 @@ void draw_boss(double bx, double by, double t, double walk, const CjBossPose *P)
 
 /* ---------- ghosts, fireballs, bats ---------- */
 
-static void draw_ghost(double x, double y, int dir, double t, double seed, double suit) {
+/* (x, y): its box's corner; swell scales it about its middle (the gulp); mouth 0..1 opens it wide to suck a soul
+   in, with a swirl down the throat (or the suit's intake) */
+void foes_draw_ghost(double x, double y, int dir, double t, double seed, double suit, double swell, double mouth) {
     int f = frame_of(t, 6, seed, GHOST_FRAMES);
     const char *side = dir > 0 ? "r" : "l";
     char name[24];
-    double cx = x + 16, cy = y + 17;
+    double cx = x + 16, cy = y + 17, sw = swell > 0 ? swell : 1, m = mouth;
     if (suit < 1) {
         snprintf(name, sizeof name, "ghost_%s%d", side, f);
-        spr_draw(spr("foes", name), cx, cy, 0xffffffff);
+        spr_draw_ex(spr("foes", name), cx, cy, 0, sw, sw, 0xffffffff, 0);
     }
     if (suit > 0) { /* suiting up: the hazmat suit pops on with a little overshoot */
         double k = suit, sc = suit >= 1 ? 1 : 0.3 + 0.7 * (1 + 2.6 * pow(k - 1, 3) + 1.6 * pow(k - 1, 2));
         snprintf(name, sizeof name, "hazmat_%s%d", side, f);
-        spr_draw_ex(spr("foes", name), cx, cy, 0, sc, sc, col_alpha(0xffffffff, suit >= 1 ? 1 : fmin(1, k * 2.5)), 0);
+        spr_draw_ex(spr("foes", name), cx, cy, 0, sc * sw, sc * sw, col_alpha(0xffffffff, suit >= 1 ? 1 : fmin(1, k * 2.5)), 0);
+    }
+    if (suit >= 1 && m > 0.02) { /* the gas mask's intake opens */
+        double mx = cx + dir * 1.3 * 0.6 * sw, my = cy + 1.6 * sw, pts[17 * 2];
+        int i;
+        draw_ellipse(mx, my, (1.1 + 1.6 * m) * sw, (1 + 1.5 * m) * sw, 0x0d0b16ff, 0);
+        for (i = 0; i <= 16; i++) { double a = i * 0.7 + t * 14, r = (i / 16.0) * 1.6 * m * sw; pts[i * 2] = mx + cos(a) * r; pts[i * 2 + 1] = my + sin(a) * r; }
+        draw_polyline(pts, 17, 0.8 * sw, col_alpha(0x96c8ffff, 0.7 * m), 0);
+    } else if (suit < 1 && m > 0) { /* its mouth stretched wide */
+        double ex = dir * 1.7, mx = cx + (ex + dir * m) * sw, my = cy + (4.2 + m) * sw, pts[19 * 2];
+        int i;
+        draw_ellipse(mx, my, (2.1 + 3.6 * m) * sw, (2.5 + 5 * m + sin(t * 4 + seed) * 0.7 * (1 - m)) * sw, 0x1b1531ff, 0);
+        if (m > 0.2) { /* a swirling vortex down the throat */
+            for (i = 0; i <= 18; i++) { double a = i * 0.7 + t * 14, r = (i / 18.0) * 3.6 * m * sw; pts[i * 2] = mx + cos(a) * r; pts[i * 2 + 1] = my + sin(a) * r * 1.3; }
+            draw_polyline(pts, 19, 0.9 * sw, col_alpha(0x96c8ffff, 0.7 * m), 0);
+        }
     }
 }
 
@@ -158,9 +175,11 @@ static void draw_bat(const CjBat *b, double x, double y, double t) {
     else spr_draw_ex(foe("bat_fly%d", frame_of(t, 19, 0, BAT_FRAMES)), x, y, 0, sx, 1, 0xffffffff, 0);
 }
 
+double foes_ghost_suit(const CjWorld *w) { return w->alarm ? smooth(0.7, 1.0, w->alarm_t) : 0; }
+
 void foes_draw_mid(const CjScene *s) {
     const CjWorld *w = s->w;
-    double t = s->t, a = s->a, suit = w->alarm ? smooth(0.7, 1.0, w->alarm_t) : 0;
+    double t = s->t, a = s->a, suit = foes_ghost_suit(w);
     int i;
     if (w->has_valve) finale_draw_back(s->fin, w, s->id, t);
     if (w->has_bunker && w->alarm) draw_bunker(s);
@@ -173,7 +192,7 @@ void foes_draw_mid(const CjScene *s) {
     }
     for (i = 0; i < w->nghosts; i++) {
         const CjGhost *g = &w->ghosts[i];
-        draw_ghost(lerp(g->px, g->x, a), lerp(g->py, g->y, a), g->dir, t, i * 2.1, suit);
+        if (s->fx_ghost != i + 1) foes_draw_ghost(lerp(g->px, g->x, a), lerp(g->py, g->y, a), g->dir, t, i * 2.1, suit, 1, 0);
     }
     for (i = 0; i < w->nbullets; i++) {
         const CjBullet *b = &w->bullets[i];
@@ -187,6 +206,6 @@ void foes_draw_front(const CjScene *s) {
     int i;
     for (i = 0; i < s->w->nbats; i++) {
         const CjBat *b = &s->w->bats[i];
-        draw_bat(b, lerp(b->px, b->x, s->a), lerp(b->py, b->y, s->a), s->t);
+        if (s->fx_bat != i + 1) draw_bat(b, lerp(b->px, b->x, s->a), lerp(b->py, b->y, s->a), s->t);
     }
 }
