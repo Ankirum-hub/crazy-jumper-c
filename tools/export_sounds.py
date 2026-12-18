@@ -19,7 +19,7 @@ WORLD1 = ['jump', 'land', 'bonk', 'die', 'exit', 'click', 'lever', 'grind', 'sto
           'squish', 'boing', 'nuke', 'bones', 'sizzle', 'melt', 'blub', 'growl', 'thrust', 'ignite', 'burn', 'poof',
           'valve', 'gurgle', 'burst', 'pour', 'chain', 'thud', 'clunk', 'stakes', 'grab', 'whistle', 'fizz', 'creak',
           'free', 'soul', 'gulp', 'evil', 'scream', 'miss', 'swoosh', 'stab', 'shing', 'pop', 'hmph', 'screech', 'flap',
-          'bite', 'slurp', 'shrivel', 'crunch', 'burp', 'suitup', 'splat', 'sob', 'alarm']
+          'bite', 'slurp', 'shrivel', 'crunch', 'burp', 'suitup', 'splat', 'sob', 'alarm', 'tok', 'chomp']
 RATE = 44100
 
 

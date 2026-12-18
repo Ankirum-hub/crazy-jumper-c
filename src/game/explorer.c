@@ -87,6 +87,14 @@ void draw_explorer(double fx, double fy, const CjExplorerPose *o) {
     part(&r, spr("explorer", "scarf_tail_red"), -4, -17.4 + bob, atan2(fl, 5.5)); /* fluttering about the knot */
     part(&r, spr("explorer", "arm"), 2.6, -15.4 + bob, aa);
     hy = -23.2 + bob;
+    if (o->headless) { /* the cut of the neck above the scarf */
+        double nx = r.fx + 0.6 * r.sx * r.f, ax = fabs(r.sx), ny = r.fy + (-17.6 + bob) * r.sy;
+        draw_ellipse(r.fx + 0.8 * r.sx * r.f, ny, 4.4 * ax, 1.7 * r.sy, col_alpha(0xb5322eff, o->alpha), 0);
+        draw_ellipse_line(r.fx + 0.8 * r.sx * r.f, ny, 4.4 * ax, 1.7 * r.sy, 1.2, col_alpha(0x26160eff, o->alpha));
+        draw_ellipse(r.fx + 0.8 * r.sx * r.f, ny - 0.2 * r.sy, 2.4 * ax, 0.8 * r.sy, col_alpha(0xe8736bff, o->alpha), 0);
+        draw_ellipse(nx, ny - 0.2 * r.sy, 0.9 * ax, 0.55 * r.sy, col_alpha(0xf3ecdcff, o->alpha), 0);
+        return;
+    }
     part(&r, spr("explorer", FACES[o->face]), 0, hy, 0);
     if (o->blush > 0) {
         Rig b = r;
