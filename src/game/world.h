@@ -32,17 +32,37 @@
 
 #define CRUMBLE_DELAY 0.15
 #define SPIKE_TIP 12
+#define ALARM_TIME 10.0     /* level 2: seconds from the red lever to the blast */
+
+/* level 10's boss, a giant gingerbread man (core.js BOSS_*, THRUST, LAUGH) */
+#define BOSS_WAIT 0.75
+#define BOSS_W 156
+#define BOSS_SPEED 60.0
+#define BULLET_SPEED 650.0  /* level 9's fireball */
+#define GHOST_AMP 16.0
+#define THRUST_GROWL 0.12
+#define THRUST_WIND 0.55
+#define THRUST_UP 0.67
+#define THRUST_HOLD 2.05
+#define THRUST_END 2.5
+#define LAUGH_AT 0.78
 
 #define CJ_MAX_EXITS 8
 #define CJ_MAX_SPIKES 8
 #define CJ_MAX_CRUMBLES 16
 #define CJ_MAX_CELLS 96
 #define CJ_MAX_EVENTS 16
+#define CJ_MAX_GHOSTS 8
+#define CJ_MAX_BATS 4
+#define CJ_MAX_BULLETS 4
+#define CJ_MAX_LEVERS 2
+#define CJ_MAX_SIGNS 2
 
 typedef struct {
     double x, y, w, h, vx, vy, px, py;
     int on_ground, facing;
     double coyote, buffer, grace, air;
+    int dead;           /* set by the game layer when a death starts */
 } CjPlayer;
 
 typedef struct { int left, right, jump_held, jump_pressed, down; } CjPlayInput;
@@ -55,21 +75,45 @@ typedef struct {
     double x0, y0, x1, y1, t;
 } CjCrumble;
 
+/* ghosts drift to and fro (x0, y0: where they were placed) */
+typedef struct { double x0, y0, x, y, px, py, ph, per; int dir; } CjGhost;
+
+/* bats: hang asleep, then hover over the explorer, shriek (warn) over where he stands, dive at it, climb back */
+typedef enum { CJ_BAT_ROOST, CJ_BAT_HOVER, CJ_BAT_WARN, CJ_BAT_DIVE, CJ_BAT_CLIMB } CjBatState;
+typedef struct {
+    double x, y, px, py, vx, vy, t, ph, dl, ax, ay;
+    CjBatState state;
+    int dir;
+} CjBat;
+
+typedef struct { double x, y, px, py, vx; } CjBullet;   /* level 9's fireball, bouncing between the walls */
+typedef struct { double x, y; int on; } CjLever;
+typedef struct { double x, y; char text[64]; } CjSign;
+typedef struct { double x, y, px, vx, dist, tt, wait; int soaked; } CjBoss;
+typedef struct { double fx, fy, ux, uy, tip_x, tip_y; } CjFork;
+typedef struct { double a, fx, fy, lift, roar; } CjBossPose;
+
 typedef enum {
     CJ_EV_JUMP, CJ_EV_LAND, CJ_EV_BONK, CJ_EV_DIE, CJ_EV_EXIT,
-    CJ_EV_CRUMBLE, CJ_EV_CRUMBLED, CJ_EV_SLIP
+    CJ_EV_CRUMBLE, CJ_EV_CRUMBLED, CJ_EV_SLIP,
+    CJ_EV_RICOCHET, CJ_EV_BAT_WAKE, CJ_EV_BAT_WARN, CJ_EV_BAT_DIVE,
+    CJ_EV_GROWL, CJ_EV_LAUGH, CJ_EV_THRUST, CJ_EV_STOMP,
+    CJ_EV_LEVER, CJ_EV_NUKE, CJ_EV_VALVE, CJ_EV_PRINCESS
 } CjEventType;
 
 typedef enum {
     CJ_DIE_NONE, CJ_DIE_FALL, CJ_DIE_LAVA, CJ_DIE_SPEAR, CJ_DIE_TILE,
-    CJ_DIE_PIT, CJ_DIE_STAKES, CJ_DIE_SPIKE
+    CJ_DIE_PIT, CJ_DIE_STAKES, CJ_DIE_SPIKE,
+    CJ_DIE_GHOST, CJ_DIE_BAT, CJ_DIE_BULLET, CJ_DIE_BOSS
 } CjDeath;
 
 typedef struct {
     CjEventType type;
     CjDeath cause;
     double x, y, v;
+    double fx, fy;      /* thrust: where the boss's feet are */
     int tx, ty;
+    int who;            /* ghost, bat or bullet index */
     char side;          /* stakes: U D L R, the face he touched */
     char kind[12];      /* exit: next, lose, bad, fail */
     int crumble;        /* index in crumbles, or -1 */
@@ -95,7 +139,23 @@ typedef struct {
     int nspikes;
     CjCrumble crumbles[CJ_MAX_CRUMBLES];
     int ncrumbles;
+    CjGhost ghosts[CJ_MAX_GHOSTS];
+    int nghosts;
+    CjBat bats[CJ_MAX_BATS];
+    int nbats;
+    CjBullet bullets[CJ_MAX_BULLETS];
+    int nbullets;
+    CjLever levers[CJ_MAX_LEVERS];
+    int nlevers;
+    CjSign signs[CJ_MAX_SIGNS];
+    int nsigns;
+    int has_boss, has_valve, has_cage, has_princess, has_bunker;
+    CjBoss boss;
+    double valve_x, valve_y, cage_x, cage_y, princess_x, princess_y, bunker_x, bunker_y;
+    int valve_open;
     int alarm;          /* level 2's countdown is running (exits sealed) */
+    double alarm_t;
+    int alarm_done;
 } CjWorld;
 
 extern unsigned char CJ_SOLID[128], CJ_KILL[128], CJ_VIS[128];
@@ -104,6 +164,10 @@ void world_init(CjWorld *w, const CjLevelDef *def);
 void world_step(CjWorld *w, const CjPlayInput *inp, double dt, CjEvents *ev);
 
 /* exposed for tests and drawing */
+void world_clear_hazards(CjWorld *w);   /* the physics tests play the levels without foes */
+CjBossPose boss_pose(const CjBoss *b);
+CjFork fork_geom(const CjBoss *b, const CjBossPose *pose);
+double laugh_mouth(double t);
 int  tile_code(const CjWorld *w, int tx, int ty);
 int  solid_at(const CjWorld *w, int tx, int ty);
 int  grounded(const CjWorld *w, const CjPlayer *p);

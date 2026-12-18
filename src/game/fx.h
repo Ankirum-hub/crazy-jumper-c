@@ -3,13 +3,15 @@
 #define CJ_FX_H
 
 #include "../platform/platform.h"
+#include "font.h"
 
-typedef enum { FX_DOT, FX_DUST, FX_SPARK, FX_RING, FX_BUBBLE, FX_SMOKE } CjFxKind;
+typedef enum { FX_DOT, FX_DUST, FX_SPARK, FX_RING, FX_BUBBLE, FX_SMOKE, FX_PIECE, FX_TEXT } CjFxKind;
 
 typedef struct {
     CjFxKind kind;
-    double x, y, vx, vy, g, drag, life, t, size;
+    double x, y, vx, vy, g, drag, life, t, size, rot, vr;
     CjColor color;
+    char text[8];        /* FX_TEXT */
 } CjParticle;
 
 #define CJ_MAX_PARTICLES 600
@@ -25,5 +27,7 @@ void fx_dust(CjFx *f, double x, double y, int n, double spread, CjColor col);
 void fx_sparks(CjFx *f, double x, double y, int n, const CjColor *cols, int ncols, double speed, double life);
 void fx_update(CjFx *f, double dt);
 void fx_draw(const CjFx *f);
+/* the font of FX_TEXT particles (the display font, outlined) */
+void fx_set_font(const CjFont *font);
 
 #endif

@@ -15,6 +15,7 @@ typedef struct {
     const CjFx *fx;
     int draw_player;
     double player_scale;  /* shrinks as he goes through an exit */
+    double ox, oy;        /* screen shake: the level moves, the sky behind it does not */
 } CjScene;
 
 void render_level(const CjScene *s);

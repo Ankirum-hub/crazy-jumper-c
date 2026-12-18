@@ -87,6 +87,20 @@ int main(void) {
     CHECK(g.state == CJ_GS_PLAY && strcmp(g.level_id, "L1") == 0);
     CHECK_NEAR(g.world.player.x, g.world.spawn_x + 6, 1e-9);
 
+    /* the boss sends him back to level 9; the red lever starts the countdown, the blast kills */
+    game_goto(&g, "L10");
+    g.world.player.x = g.world.player.px = 300; /* in his way (at the far left, under his fork, he would be safe) */
+    while (g.state == CJ_GS_PLAY && g.world.t < 10) run(0.1);
+    CHECK(g.state == CJ_GS_DYING && g.deaths == 2);
+    run(1.0);
+    CHECK(strcmp(g.level_id, "L9") == 0 && g.state == CJ_GS_PLAY);
+    game_goto(&g, "L2");
+    g.world.player.x = g.world.player.px = 584;
+    run(0.05);
+    CHECK(g.world.alarm && g.count == 10 && g.world.has_bunker);
+    run(11.0); /* 10 s, the blast, then the level again */
+    CHECK(g.deaths == 3 && strcmp(g.level_id, "L2") == 0 && !g.world.alarm);
+
     /* R restarts at once */
     none.keys = CJ_K_R;
     game_frame(&g, &none, CJ_DT);

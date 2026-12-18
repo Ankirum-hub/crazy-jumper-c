@@ -13,6 +13,8 @@ void draw_rect(double x, double y, double w, double h, CjColor c);
 /* vertical gradient: top colour to bottom colour */
 void draw_vgrad(double x, double y, double w, double h, CjColor top, CjColor bottom, int flags);
 void draw_ellipse(double x, double y, double rx, double ry, CjColor c, int flags);
+/* a ring from radius r0 (colour c0) to r1 (colour c1), as a radial gradient between two stops */
+void draw_ring_grad(double x, double y, double r0, double r1, CjColor c0, CjColor c1);
 void draw_ellipse_line(double x, double y, double rx, double ry, double width, CjColor c);
 /* a radial glow (bright centre fading out), as glow() in art.js; additive when flags has CJ_BLEND_ADD */
 void draw_glow(double x, double y, double r, CjColor c, int flags);

@@ -6,7 +6,7 @@
 #include <string.h>
 
 #define MAX_GROUPS 48
-#define MAX_PER_GROUP 96
+#define MAX_PER_GROUP 192
 
 typedef struct {
     char name[40];

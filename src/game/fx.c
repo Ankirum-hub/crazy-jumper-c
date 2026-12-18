@@ -5,6 +5,10 @@
 
 #include "draw.h"
 
+static const CjFont *text_font;
+
+void fx_set_font(const CjFont *font) { text_font = font; }
+
 void fx_clear(CjFx *f) { f->n = 0; }
 
 CjParticle *fx_spawn(CjFx *f, CjFxKind kind, double x, double y) {
@@ -48,7 +52,7 @@ void fx_update(CjFx *f, double dt) {
         if (p->t >= p->life) { f->p[i] = f->p[--f->n]; continue; }
         d = exp(-p->drag * dt);
         p->vx *= d; p->vy *= d; p->vy += p->g * dt;
-        p->x += p->vx * dt; p->y += p->vy * dt;
+        p->x += p->vx * dt; p->y += p->vy * dt; p->rot += p->vr * dt;
     }
 }
 
@@ -79,6 +83,28 @@ void fx_draw(const CjFx *f) {
         case FX_SMOKE:
             r = p->size * (0.5 + k * 1.6);
             draw_ellipse(p->x, p->y, r, r, col_alpha(p->color, a * a * 0.55), 0);
+            break;
+        case FX_PIECE: {
+            double c = cos(p->rot), sn = sin(p->rot), hw = p->size / 2, ht = p->size / 3, hb = p->size * 0.66 - ht;
+            double q[8] = {-hw, -ht, hw, -ht, hw, hb, -hw, hb};
+            int j;
+            for (j = 0; j < 4; j++) {
+                double x = q[j * 2], y = q[j * 2 + 1];
+                q[j * 2] = p->x + x * c - y * sn; q[j * 2 + 1] = p->y + x * sn + y * c;
+            }
+            draw_poly(q, 4, col_alpha(p->color, fmin(1, a * 1.6)), 0);
+            break;
+        }
+        case FX_TEXT:
+            if (text_font) { /* outlinedText: a 4 px dark outline */
+                double al = fmin(1, a * 2);
+                int j;
+                for (j = 0; j < 8; j++) {
+                    double an = j * CJ_TAU / 8;
+                    font_draw(text_font, p->text, (float)(p->x + cos(an) * 2), (float)(p->y + sin(an) * 2), (float)p->size, CJ_ALIGN_CENTER, col_alpha(0x1d1030ff, al));
+                }
+                font_draw(text_font, p->text, (float)p->x, (float)p->y, (float)p->size, CJ_ALIGN_CENTER, col_alpha(p->color, al));
+            }
             break;
         default:
             draw_ellipse(p->x, p->y, p->size, p->size, col_alpha(p->color, a), 0);

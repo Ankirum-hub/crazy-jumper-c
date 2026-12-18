@@ -1,4 +1,5 @@
 #include "render.h"
+#include "foes.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -302,11 +303,16 @@ void render_level(const CjScene *s) {
     spr_draw(spr("backgrounds", s->id), 0, 0, 0xffffffff);
     draw_clouds(s, th, px);
     draw_animated_back(s, th);
+    plat_set_offset((float)s->ox, (float)s->oy);
     draw_tiles(s, th);
     draw_props(s);
     draw_lava(s);
     draw_tile_fx(s, th);
+    foes_draw_signs(s);
     draw_exits(s);
+    foes_draw_mid(s);
     if (s->draw_player && s->w->has_player) draw_player(s);
+    foes_draw_front(s);
     fx_draw(s->fx);
+    plat_set_offset(0, 0);
 }

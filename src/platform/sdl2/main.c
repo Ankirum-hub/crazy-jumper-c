@@ -57,6 +57,10 @@ void plat_image_size(int image, int *w, int *h) {
     *h = images[image].h;
 }
 
+static float off_x, off_y;
+
+void plat_set_offset(float x, float y) { off_x = x; off_y = y; }
+
 void plat_draw_image_ex(int image, const CjRect *src, const CjRect *dst, float angle, float cx, float cy,
                         CjColor tint, int flags) {
     SDL_Rect s;
@@ -65,7 +69,7 @@ void plat_draw_image_ex(int image, const CjRect *src, const CjRect *dst, float a
     SDL_Texture *t;
     if (image < 0 || image >= image_count || !(t = images[image].tex)) return;
     if (src) { s.x = (int)src->x; s.y = (int)src->y; s.w = (int)src->w; s.h = (int)src->h; }
-    d.x = dst->x; d.y = dst->y; d.w = dst->w; d.h = dst->h;
+    d.x = dst->x + off_x; d.y = dst->y + off_y; d.w = dst->w; d.h = dst->h;
     c.x = cx; c.y = cy;
     SDL_SetTextureColorMod(t, tint >> 24, (tint >> 16) & 255, (tint >> 8) & 255);
     SDL_SetTextureAlphaMod(t, tint & 255);
@@ -85,8 +89,8 @@ void plat_draw_triangles(int image, const CjVertex *v, int nv, const int *idx, i
     int i;
     if (nv > 4096) nv = 4096;
     for (i = 0; i < nv; i++) {
-        buf[i].position.x = v[i].x;
-        buf[i].position.y = v[i].y;
+        buf[i].position.x = v[i].x + off_x;
+        buf[i].position.y = v[i].y + off_y;
         buf[i].color.r = v[i].color >> 24;
         buf[i].color.g = (v[i].color >> 16) & 255;
         buf[i].color.b = (v[i].color >> 8) & 255;
@@ -109,7 +113,7 @@ void plat_draw_triangles(int image, const CjVertex *v, int nv, const int *idx, i
 
 void plat_fill_rect(const CjRect *r, CjColor c) {
     SDL_FRect f;
-    f.x = r->x; f.y = r->y; f.w = r->w; f.h = r->h;
+    f.x = r->x + off_x; f.y = r->y + off_y; f.w = r->w; f.h = r->h;
     set_color(c);
     SDL_RenderFillRectF(renderer, &f);
 }
@@ -216,12 +220,15 @@ int main(int argc, char **argv) {
     SDL_DisplayMode dm;
     int scale = 1, shot_frames = 0;
     const char *shot = NULL, *level = NULL;
+    double shot_time = 0, place_x = -1, place_y = -1;
     Uint64 last, freq;
     int i;
 
     for (i = 1; i + 1 < argc; i++) {
         if (strcmp(argv[i], "--screenshot") == 0) shot = argv[i + 1]; /* save one frame and quit (tests) */
         if (strcmp(argv[i], "--level") == 0) level = argv[i + 1];      /* start in this level (L1..L10, C1, C2) */
+        if (strcmp(argv[i], "--shot-time") == 0) shot_time = atof(argv[i + 1]); /* play that many seconds first */
+        if (strcmp(argv[i], "--place") == 0) sscanf(argv[i + 1], "%lf,%lf", &place_x, &place_y); /* put him there */
     }
 
     /* controller buttons by position: the bottom face button is always "A" */
@@ -247,6 +254,16 @@ int main(int argc, char **argv) {
 
     open_first_pad();
     game_init(&game, level);
+    if (place_x >= 0) {
+        game.world.player.x = game.world.player.px = place_x;
+        game.world.player.y = game.world.player.py = place_y;
+        game.world.player.on_ground = grounded(&game.world, &game.world.player);
+    }
+    if (shot && shot_time > 0) { /* idle play up to the moment to capture */
+        CjRawInput idle;
+        memset(&idle, 0, sizeof idle);
+        while (shot_time > 0) { game_frame(&game, &idle, 1.0 / 60); shot_time -= 1.0 / 60; }
+    }
 
     freq = SDL_GetPerformanceFrequency();
     last = SDL_GetPerformanceCounter();

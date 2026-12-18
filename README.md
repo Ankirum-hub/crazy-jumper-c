@@ -13,7 +13,7 @@ The web version remains the reference for levels, physics and behaviour.
 | `src/platform/null/` | Headless platform for the unit tests |
 | `assets/` | Data read at run time: fonts, levels (`assets/levels/*.txt`), sprites (`assets/sprites/<group>/<name>.png`, origins in `sprites.txt`), then sounds |
 | `tools/` | Exporters from the web game: `gen_font.py` (fonts), `export_levels.js` (levels), `golden_player.js` (reference physics runs), `export_sprites.py` + `sprite_jobs.js` (sprites) |
-| `tests/` | Unit tests (`ctest`); `tests/golden/player.txt` holds runs recorded from the web game that the C physics must reproduce |
+| `tests/` | Unit tests (`ctest`); `tests/golden/` holds runs recorded from the web game that the C simulation must reproduce: `player.txt` (physics), `hazards.txt` (ghosts, bats, fireball, boss, lever, valve) |
 
 A console port only adds a folder next to `src/platform/sdl2/`.
 The logical screen is 640×480; images can be drawn at a higher resolution (2×) and keep it on large screens.
@@ -32,7 +32,7 @@ ctest --test-dir build
 `-DCJ_VENDOR_SDL=ON` downloads SDL2 and builds it in statically, as the release builds do (no DLL to ship).
 GitHub Actions builds Windows, macOS (universal) and Linux on every pull request.
 
-`./build/CrazyJumper --level L7` starts in a given level (L1 to L10, C1, C2).
+`./build/CrazyJumper --level L7` starts in a given level (L1 to L10, C1, C2). For checks, `--place 584,436` puts the explorer somewhere and `--screenshot shot.bmp --shot-time 1.5` saves a frame after 1.5 s of idle play.
 
 ## Controls
 
@@ -51,7 +51,7 @@ Sprites are drawn by the web game's own drawing code in headless Chrome and save
 
 ```
 pip install playwright
-CHROME=/path/to/chrome python3 tools/export_sprites.py <web-game-src-dir>
+CHROME=/path/to/chrome python3 tools/export_sprites.py <web-game-src-dir> assets [group...]
 ```
 
 Each group folder has a `sprites.txt` manifest (`<name> <ox> <oy>`, the offset of the image's top-left corner from the sprite's origin, in game pixels). Tiles are autotiled by a 4-bit neighbour mask (`m0`..`m15`) with 4 variants (`v0`..`v3`).

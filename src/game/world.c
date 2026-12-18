@@ -1,7 +1,13 @@
 #include "world.h"
+#include "cj.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 
 #define TILE CJ_TILE
 #define ROWS CJ_ROWS
@@ -25,6 +31,14 @@ static double approach(double v, double t, double d) { return v < t ? fmin(v + d
 static int overlap(double ax, double ay, double aw, double ah, double bx, double by, double bw, double bh) {
     return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
 }
+
+static int ellipse_rect(double cx, double cy, double rx, double ry, double x, double y, double w, double h) {
+    double nx = fmax(x, fmin(cx, x + w)), ny = fmax(y, fmin(cy, y + h));
+    double dx = (cx - nx) / rx, dy = (cy - ny) / ry;
+    return dx * dx + dy * dy < 1;
+}
+static double clampd(double v, double a, double b) { return fmax(a, fmin(b, v)); }
+static double sgn(double v) { return v > 0 ? 1 : v < 0 ? -1 : 0; }
 
 static void push(CjEvents *ev, const CjEvent *e) {
     if (ev->n < CJ_MAX_EVENTS) ev->ev[ev->n++] = *e;
@@ -215,12 +229,139 @@ void world_init(CjWorld *w, const CjLevelDef *def) {
             x1->x = x; x1->y = y;
             memcpy(x1->kind, e->str[2], sizeof x1->kind - 1);
         }
-        /* ghosts, bats, fireball, lever, boss, valve, princess, cage, signs and props: step 4 */
+        else if (strcmp(e->kind, "ghost") == 0 && w->nghosts < CJ_MAX_GHOSTS) {
+            CjGhost *g = &w->ghosts[w->nghosts];
+            memset(g, 0, sizeof *g);
+            g->x0 = g->x = g->px = x; g->y0 = g->y = g->py = y;
+            g->per = 3.2 + 0.25 * w->nghosts; g->dir = 1;
+            w->nghosts++;
+        } else if (strcmp(e->kind, "bat") == 0 && w->nbats < CJ_MAX_BATS) {
+            CjBat *b = &w->bats[w->nbats];
+            memset(b, 0, sizeof *b);
+            b->x = b->px = x; b->y = b->py = y;
+            b->state = CJ_BAT_ROOST; b->ph = w->nbats * 1.7; b->dir = 1;
+            w->nbats++;
+        } else if (strcmp(e->kind, "lever") == 0 && w->nlevers < CJ_MAX_LEVERS) {
+            CjLever *l = &w->levers[w->nlevers++];
+            l->x = x; l->y = y; l->on = 0;
+        } else if (strcmp(e->kind, "sign") == 0 && w->nsigns < CJ_MAX_SIGNS) {
+            CjSign *g = &w->signs[w->nsigns++];
+            g->x = x; g->y = y;
+            snprintf(g->text, sizeof g->text, "%s", e->str[2]);
+        } else if (strcmp(e->kind, "bullet") == 0 && w->nbullets < CJ_MAX_BULLETS) {
+            CjBullet *b = &w->bullets[w->nbullets++];
+            b->x = b->px = x + 16; b->y = b->py = y + 16; b->vx = -BULLET_SPEED;
+        } else if (strcmp(e->kind, "boss") == 0) {
+            w->has_boss = 1;
+            memset(&w->boss, 0, sizeof w->boss);
+            w->boss.x = w->boss.px = x; w->boss.y = y;
+            w->boss.vx = -BOSS_SPEED; w->boss.wait = BOSS_WAIT;
+        } else if (strcmp(e->kind, "princess") == 0) { w->has_princess = 1; w->princess_x = x; w->princess_y = y; }
+        else if (strcmp(e->kind, "valve") == 0) { w->has_valve = 1; w->valve_x = x; w->valve_y = y; }
+        else if (strcmp(e->kind, "cage") == 0) { w->has_cage = 1; w->cage_x = x; w->cage_y = y; }
     }
     if (w->has_player) {
         make_player(&w->player, w->spawn_x, w->spawn_y);
         w->player.on_ground = grounded(w, &w->player);
+        for (i = 0; i < w->nghosts; i++) w->ghosts[i].ph = w->spawn_x > w->ghosts[i].x0 ? M_PI : 0; /* ghosts first drift away from the spawn */
     }
+}
+
+void world_clear_hazards(CjWorld *w) {
+    w->nghosts = w->nbats = w->nbullets = w->nlevers = 0;
+    w->has_boss = w->has_valve = w->has_princess = 0;
+}
+
+/* ---------- level 10: the boss's pose and hit shapes ---------- */
+
+static double smooth01(double k) { return k * k * (3 - 2 * k); }
+static double clamp01(double k) { return fmax(0, fmin(1, k)); }
+
+/* the evil laugh right after the opening thrust: syllables (start, length) in seconds from LAUGH_AT */
+double laugh_mouth(double t) {
+    static const double SYL[6][2] = {{0, 0.2}, {0.27, 0.13}, {0.44, 0.13}, {0.61, 0.13}, {0.78, 0.14}, {0.97, 0.5}};
+    double u = t - LAUGH_AT, e = 0;
+    int i;
+    if (u < 0 || u > 1.5) return -1;
+    for (i = 0; i < 6; i++) {
+        double v = u - SYL[i][0];
+        if (v >= 0 && v <= SYL[i][1]) e = fmax(e, sin(fmin(1, v / SYL[i][1]) * M_PI));
+    }
+    return e;
+}
+
+static void mix_pose(CjBossPose *P, const CjBossPose *a, const CjBossPose *b, double k) {
+    P->a = a->a + (b->a - a->a) * k;
+    P->fx = a->fx + (b->fx - a->fx) * k;
+    P->fy = a->fy + (b->fy - a->fy) * k;
+}
+
+/* the opening move: walking from the first moment, he winds up, thrusts the fork straight up, holds it, lowers it */
+CjBossPose boss_pose(const CjBoss *b) {
+    static const CjBossPose REST = {0, 70, 116, 0, 0}, BACK = {-0.22, 80, 124, 0, 0}, UP = {M_PI / 2, 26, 34, 0, 0};
+    CjBossPose P = {0, 70, 116, 0, 0};
+    double t, L;
+    if (!b || !(b->tt < THRUST_END)) return P;
+    t = b->tt;
+    if (t < THRUST_WIND) {
+        double k = smooth01(clamp01(t / THRUST_WIND));
+        mix_pose(&P, &REST, &BACK, k); P.lift = 5 * k; P.roar = k;
+    } else if (t < THRUST_UP) {
+        double k = 1 - pow(1 - clamp01((t - THRUST_WIND) / (THRUST_UP - THRUST_WIND)), 3);
+        mix_pose(&P, &BACK, &UP, k); P.lift = 5 - 11 * k; P.roar = 1;
+    } else if (t < THRUST_HOLD) {
+        double d = t - THRUST_UP;
+        mix_pose(&P, &UP, &UP, 0);
+        P.a += 0.07 * sin(d * 42) * exp(-d * 6); /* the fork quivers after the hit */
+        P.lift = -6 * exp(-d * 5); P.roar = fmax(0, 1 - d * 1.5);
+    } else {
+        double k = smooth01(clamp01((t - THRUST_HOLD) / (THRUST_END - THRUST_HOLD)));
+        mix_pose(&P, &UP, &REST, k);
+    }
+    L = laugh_mouth(t); /* mouth opening on each "ha", the body bouncing with it */
+    if (L >= 0) { P.roar = fmax(P.roar, 0.3 + 0.7 * L); P.lift -= 2.5 * L; }
+    return P;
+}
+
+CjFork fork_geom(const CjBoss *b, const CjBossPose *P) {
+    CjFork f;
+    f.ux = -cos(P->a); f.uy = -sin(P->a);
+    f.fx = b->x + P->fx; f.fy = b->y + P->fy;
+    f.tip_x = f.fx + f.ux * 69; f.tip_y = f.fy + f.uy * 69;
+    return f;
+}
+
+/* oriented box (centre, unit axis u, half extents along u and across) against an axis-aligned rectangle */
+static int obb_hit(double cx, double cy, double ux, double uy, double hu, double hv, double x, double y, double w, double h) {
+    double ex = w / 2, ey = h / 2, px = x + ex - cx, py = y + ey - cy, ax = fabs(ux), ay = fabs(uy);
+    return fabs(px) <= ex + ax * hu + ay * hv && fabs(py) <= ey + ay * hu + ax * hv &&
+        fabs(px * ux + py * uy) <= hu + ex * ax + ey * ay && fabs(py * ux - px * uy) <= hv + ex * ay + ey * ax;
+}
+
+static int boss_hits(const CjBoss *b, double hx, double hy, double hw, double hh) {
+    /* hit shapes, relative to the original 200x210 sprite box: head, body, back arm, legs */
+    static const double BODY[5][5] = {
+        {'e', 96, 50, 55, 43}, {'r', 62, 88, 78, 76}, {'r', 136, 100, 15, 38}, {'r', 64, 160, 34, 32}, {'r', 104, 160, 34, 32}};
+    CjBossPose P;
+    CjFork f;
+    double sx, sy, dx, dy, len;
+    int i;
+    for (i = 0; i < 5; i++) {
+        const double *s = BODY[i];
+        if (s[0] == 'r') { if (overlap(hx, hy, hw, hh, b->x + s[1], b->y + s[2], s[3], s[4])) return 1; }
+        else if (ellipse_rect(b->x + s[1], b->y + s[2], s[3], s[4], hx, hy, hw, hh)) return 1;
+    }
+    /* the fork follows the arm; during the opening thrust it does not hurt (a very fast player can dash
+       through it and over his head to the valve before his first pass) */
+    if (b->tt < THRUST_END) return 0;
+    P = boss_pose(b);
+    f = fork_geom(b, &P);
+    if (ellipse_rect(f.fx, f.fy, 11, 11, hx, hy, hw, hh)) return 1;
+    if (obb_hit(f.fx + f.ux * 22, f.fy + f.uy * 22, f.ux, f.uy, 20, 5.5, hx, hy, hw, hh)) return 1;
+    if (obb_hit(f.fx + f.ux * 53, f.fy + f.uy * 53, f.ux, f.uy, 13, 19, hx, hy, hw, hh)) return 1;
+    sx = b->x + 76; sy = b->y + 104; dx = f.fx - sx; dy = f.fy - sy; len = hypot(dx, dy);
+    if (len > 14 && obb_hit((sx + f.fx) / 2, (sy + f.fy) / 2, dx / len, dy / len, len / 2, 9, hx, hy, hw, hh)) return 1; /* raised arm */
+    return 0;
 }
 
 /* a trap block or a platform piece starts its whole group (4-connected tiles of the same kind) crumbling;
@@ -328,16 +469,176 @@ static void die(CjEvents *ev, CjDeath cause) {
     push(ev, &e);
 }
 
+/* ---------- moving hazards (updateHazards) ---------- */
+
+/* cemeteries: a bat hangs asleep. It wakes up and harries the explorer: hovers above him, then stops and shrieks
+   (the warning) at the spot where he stands, dives at that spot (through the platforms), pulls up and starts again.
+   Whoever keeps moving when it shrieks is safe; whoever stands still is bitten */
+#define BAT_WAKE 1.6
+#define BAT_NEAR 210.0
+#define BAT_HOVER 1.7
+#define BAT_WARN 0.45
+#define BAT_DIVE 320.0
+#define BAT_CLIMB 0.55
+#define BAT_SPEED 135.0
+#define BAT_HIGH 128.0
+#define BAT_REACH 175.0
+#define BAT_STOP 'P'    /* tombs, columbarium, fence */
+
+static void bat_event(CjEvents *ev, CjEventType type, int i) {
+    CjEvent e = event(type);
+    e.who = i;
+    push(ev, &e);
+}
+
+static void step_bats(CjWorld *w, double dt, CjEvents *ev) {
+    const CjPlayer *p = &w->player;
+    int i;
+    for (i = 0; i < w->nbats; i++) {
+        CjBat *b = &w->bats[i];
+        double tx, ty;
+        b->px = b->x; b->py = b->y; b->t += dt;
+        if (!w->has_player || p->dead) continue;
+        tx = p->x + p->w / 2; ty = p->y + 6;
+        if (b->state == CJ_BAT_ROOST) {
+            if (w->t > BAT_WAKE || hypot(tx - b->x, ty - b->y) < BAT_NEAR) {
+                b->state = CJ_BAT_HOVER; b->t = 0; b->vy = 50;
+                bat_event(ev, CJ_EV_BAT_WAKE, i);
+            }
+            continue;
+        }
+        if (b->state == CJ_BAT_HOVER) {
+            double gx = clampd(tx + sin(w->t * 1.3 + b->ph) * 60, 24, CJ_W - 24);
+            double gy = clampd(ty - BAT_HIGH + sin(w->t * 2.6 + b->ph) * 8, 8, WH - 40);
+            double dx = gx - b->x, dy = gy - b->y, d = hypot(dx, dy), want, k;
+            if (d == 0) d = 1;
+            want = fmin(BAT_SPEED, d * 3); k = fmin(1, dt * 4);
+            b->vx += (dx / d * want - b->vx) * k; b->vy += (dy / d * want - b->vy) * k;
+            b->x += b->vx * dt; b->y += b->vy * dt;
+            if (b->t > BAT_HOVER && hypot(tx - b->x, ty - b->y) < BAT_REACH) { /* marks the spot where he stands now */
+                b->state = CJ_BAT_WARN; b->t = 0; b->ax = tx; b->ay = ty + 4;
+                bat_event(ev, CJ_EV_BAT_WARN, i);
+            }
+        } else if (b->state == CJ_BAT_WARN) {
+            double k = exp(-dt * 8);
+            b->vx *= k; b->vy *= k; b->x += b->vx * dt; b->y += b->vy * dt;
+            if (b->t > BAT_WARN) {
+                double dx = b->ax - b->x, dy = b->ay - b->y, d = hypot(dx, dy);
+                if (d == 0) d = 1;
+                b->state = CJ_BAT_DIVE; b->t = 0; b->dl = d + 40; /* through the marked spot and a bit past it */
+                b->vx = dx / d * BAT_DIVE; b->vy = dy / d * BAT_DIVE;
+                bat_event(ev, CJ_EV_BAT_DIVE, i);
+            }
+        } else if (b->state == CJ_BAT_DIVE) {
+            int into;
+            b->x += b->vx * dt; b->y += b->vy * dt;
+            into = b->t * BAT_DIVE > 24 && tile_code(w, (int)floor(b->x / TILE), (int)floor((b->y + 6) / TILE)) == BAT_STOP;
+            if (b->t * BAT_DIVE >= b->dl || b->y > WH - 26 || into) {
+                b->state = CJ_BAT_CLIMB; b->t = 0; b->vx *= 0.25; b->vy = -BAT_SPEED * 1.2;
+            }
+        } else if (b->state == CJ_BAT_CLIMB) { /* straight back up before it comes round again */
+            double k = fmin(1, dt * 6);
+            b->vx += (0 - b->vx) * k; b->vy += (-BAT_SPEED * 1.2 - b->vy) * k;
+            b->x += b->vx * dt; b->y += b->vy * dt;
+            if (b->t > BAT_CLIMB || b->y < 40) { b->state = CJ_BAT_HOVER; b->t = 0; }
+        }
+        b->x = clampd(b->x, 10, CJ_W - 10); b->y = clampd(b->y, 6, WH - 24);
+        if (fabs(b->vx) > 4) b->dir = b->vx > 0 ? 1 : -1;
+    }
+}
+
+static void step_boss(CjWorld *w, double dt, CjEvents *ev) {
+    CjBoss *B = &w->boss;
+    int before;
+    if (B->soaked) { B->px = B->x; return; } /* the valve has opened, he stands there dissolving */
+    if (B->wait > 0) { B->px = B->x; B->wait = fmax(0, B->wait - dt); return; }
+    B->px = B->x;
+    if (B->tt < THRUST_END) { /* the opening fork thrust, played while walking */
+        double t0 = B->tt;
+        B->tt = fmin(THRUST_END, B->tt + dt);
+        if (t0 < THRUST_GROWL && B->tt >= THRUST_GROWL) {
+            CjEvent e = event(CJ_EV_GROWL);
+            e.x = B->x + 96; e.y = B->y - 8;
+            push(ev, &e);
+        }
+        if (t0 < LAUGH_AT && B->tt >= LAUGH_AT) push_type(ev, CJ_EV_LAUGH);
+        if (t0 < THRUST_UP && B->tt >= THRUST_UP) {
+            CjBossPose P = boss_pose(B);
+            CjFork f = fork_geom(B, &P);
+            CjEvent e = event(CJ_EV_THRUST);
+            e.x = f.tip_x; e.y = f.tip_y; e.fx = B->x + 100; e.fy = B->y + 192;
+            push(ev, &e);
+        }
+    }
+    B->x += B->vx * dt;
+    if (B->vx < 0 && B->x <= 16) { B->x = 16; B->vx = BOSS_SPEED; }
+    if (B->vx > 0 && B->x + BOSS_W >= 624) { B->x = 624 - BOSS_W; B->vx = -BOSS_SPEED; }
+    before = (int)floor(B->dist / 44);
+    B->dist += fabs(B->x - B->px);
+    if ((int)floor(B->dist / 44) != before) {
+        CjEvent e = event(CJ_EV_STOMP);
+        e.x = B->x + (((int)floor(B->dist / 44)) % 2 ? 80 : 122); e.y = B->y + 192;
+        push(ev, &e);
+    }
+}
+
+static void update_hazards(CjWorld *w, double dt, CjEvents *ev) {
+    int i;
+    step_bats(w, dt, ev);
+    for (i = 0; i < w->nghosts; i++) {
+        CjGhost *g = &w->ghosts[i];
+        double a = 2 * M_PI * w->t / g->per + g->ph;
+        g->px = g->x; g->py = g->y;
+        g->x = g->x0 + GHOST_AMP * sin(a);
+        g->y = g->y0 + 3 * sin(2 * M_PI * w->t / 1.7 + g->ph);
+        g->dir = cos(a) >= 0 ? 1 : -1;
+    }
+    for (i = 0; i < w->nbullets; i++) {
+        CjBullet *b = &w->bullets[i];
+        double edge;
+        b->px = b->x; b->py = b->y;
+        b->x += b->vx * dt;
+        edge = b->x + sgn(b->vx) * 5;
+        if (solid_at(w, (int)floor(edge / TILE), (int)floor(b->y / TILE))) {
+            CjEvent e = event(CJ_EV_RICOCHET);
+            b->vx = -b->vx; b->x = b->px;
+            e.x = edge; e.y = b->y;
+            push(ev, &e);
+        }
+    }
+    for (i = 0; i < w->ncrumbles; i++)
+        if (!w->crumbles[i].done && (w->crumbles[i].t += dt) >= CRUMBLE_DELAY) finish_crumble(w, i, ev);
+    if (w->has_boss) step_boss(w, dt, ev);
+}
+
+/* level 2: the red lever sounds the alarm and a little bunker rises over the exit sign, sealing it */
+static void seal_exits(CjWorld *w) {
+    int i, tx, ty;
+    for (i = 0; i < w->nexits; i++) {
+        const CjExit *e = &w->exits[i];
+        for (ty = (int)floor(e->y / TILE); ty <= (int)floor((e->y + 31) / TILE); ty++)
+            for (tx = (int)floor(e->x / TILE); tx <= (int)floor((e->x + 31) / TILE); tx++)
+                if (tx >= 0 && tx < w->cols && ty >= 0 && ty < ROWS && !CJ_SOLID[w->grid[ty * w->cols + tx] & 127])
+                    w->grid[ty * w->cols + tx] = 'U';
+        w->has_bunker = 1; w->bunker_x = e->x; w->bunker_y = e->y;
+    }
+}
+
+static void die_who(CjEvents *ev, CjDeath cause, int who) {
+    CjEvent e = event(CJ_EV_DIE);
+    e.cause = cause; e.who = who;
+    push(ev, &e);
+}
+
 void world_step(CjWorld *w, const CjPlayInput *inp, double dt, CjEvents *ev) {
     CjPlayer *p = &w->player;
     StepEv pe;
     int i, tx, ty;
     ev->n = 0;
     w->t += dt;
-    /* hazards (updateHazards): ghosts, bats, fireball and boss come in step 4 */
-    for (i = 0; i < w->ncrumbles; i++)
-        if (!w->crumbles[i].done && (w->crumbles[i].t += dt) >= CRUMBLE_DELAY) finish_crumble(w, i, ev);
+    update_hazards(w, dt, ev);
     if (!w->has_player) return;
+    if (w->alarm && !w->alarm_done && (w->alarm_t += dt) >= ALARM_TIME) { w->alarm_done = 1; push_type(ev, CJ_EV_NUKE); return; }
 
     pe = step_player(w, p, inp, dt);
     if (pe.jump) push_type(ev, CJ_EV_JUMP);
@@ -391,7 +692,17 @@ void world_step(CjWorld *w, const CjPlayInput *inp, double dt, CjEvents *ev) {
         die(ev, lava ? CJ_DIE_LAVA : spear ? CJ_DIE_SPEAR : CJ_DIE_TILE);
         return;
     }
-    /* deadly hazards (ghosts, bats, fireball, boss): step 4 */
+    if (p->grace <= 0) {
+        double hx = p->x + 3, hy = p->y + 4, hw = p->w - 6, hh = p->h - 6; /* hurtBox */
+        /* level 2: from the lever to the blast the ghost is busy in its hazmat suit, harmless */
+        if (!w->alarm) for (i = 0; i < w->nghosts; i++)
+            if (ellipse_rect(w->ghosts[i].x + 16, w->ghosts[i].y + 17, 8.5, 12, hx, hy, hw, hh)) { die_who(ev, CJ_DIE_GHOST, i); return; }
+        for (i = 0; i < w->nbats; i++)
+            if (w->bats[i].state != CJ_BAT_ROOST && ellipse_rect(w->bats[i].x, w->bats[i].y, 8, 6, hx, hy, hw, hh)) { die_who(ev, CJ_DIE_BAT, i); return; }
+        for (i = 0; i < w->nbullets; i++)
+            if (ellipse_rect(w->bullets[i].x, w->bullets[i].y, 4.5, 4.5, hx, hy, hw, hh)) { die_who(ev, CJ_DIE_BULLET, i); return; }
+        if (w->has_boss && !w->boss.soaked && boss_hits(&w->boss, hx, hy, hw, hh)) { die(ev, CJ_DIE_BOSS); return; }
+    }
     if (!w->alarm) {
         for (i = 0; i < w->nexits; i++) {
             const CjExit *x = &w->exits[i];
@@ -404,7 +715,27 @@ void world_step(CjWorld *w, const CjPlayInput *inp, double dt, CjEvents *ev) {
             }
         }
     }
-    /* lever, princess and valve: step 4 */
+    for (i = 0; i < w->nlevers; i++) {
+        CjLever *l = &w->levers[i];
+        if (!l->on && overlap(p->x, p->y, p->w, p->h, l->x + 4, l->y + 4, 22, 28)) {
+            CjEvent e = event(CJ_EV_LEVER);
+            l->on = 1; w->alarm = 1; w->alarm_t = 0; w->alarm_done = 0;
+            seal_exits(w); /* the player keeps moving during the countdown */
+            e.x = l->x + 16; e.y = l->y + 24;
+            push(ev, &e);
+            return;
+        }
+    }
+    if (w->has_princess && overlap(p->x, p->y, p->w, p->h, w->princess_x + 7, w->princess_y + 3, 17, 29)) {
+        push_type(ev, CJ_EV_PRINCESS);
+        return;
+    }
+    if (w->has_valve && !w->valve_open && overlap(p->x, p->y, p->w, p->h, w->valve_x + 7, w->valve_y + 3, 17, 29)) {
+        w->valve_open = 1;
+        if (w->has_boss) w->boss.soaked = 1; /* the boss stops dead, he can no longer hurt anyone */
+        push_type(ev, CJ_EV_VALVE);
+        return;
+    }
     if (rect_touches_char(w, p->x - 1, p->y - 1, p->w + 2, p->h + 2, EXIT_TILE)) {
         CjEvent e = event(CJ_EV_EXIT);
         strcpy(e.kind, "next");
