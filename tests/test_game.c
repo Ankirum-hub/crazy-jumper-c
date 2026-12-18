@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include <string.h>
 
 #include "../src/game/cj.h"
@@ -6,6 +7,14 @@
 
 static CjGame g;
 static CjRawInput none;
+
+/* one frame with keys held, then one without: a key press */
+static void press(uint32_t keys) {
+    none.keys = keys;
+    game_frame(&g, &none, CJ_DT);
+    none.keys = 0;
+    game_frame(&g, &none, CJ_DT);
+}
 
 static void run(double seconds) {
     int i, n = (int)(seconds * 120 + 0.5);
@@ -52,56 +61,73 @@ int main(void) {
         }
     }
 
-    /* an exit leads to the next level after 0.55 s */
+    /* an exit leads to the next level: 0.55 s, the iris, the title card, then play */
     game_init(&g, "L1");
     walk_into_exit("next");
     run(0.05);
     CHECK(g.state == CJ_GS_EXITING);
-    run(0.6);
-    CHECK(strcmp(g.level_id, "L2") == 0 && g.state == CJ_GS_PLAY);
+    run(1.0);
+    CHECK(strcmp(g.level_id, "L2") == 0 && g.state == CJ_GS_INTRO && g.card_t >= 0);
+    run(1.0);
+    CHECK(g.state == CJ_GS_PLAY);
+    CHECK(save_done(&g.save, "L1"));
 
-    /* level 4's red path: the purple cemetery, which leads to level 3 */
+    /* level 4's red path: "You died", then the purple cemetery, which leads to level 3 */
     game_goto(&g, "L4");
     walk_into_exit("lose");
-    run(0.7);
+    run(0.5);
+    CHECK(g.overlay == CJ_OV_DIALOG && g.pages[0].title && strcmp(g.pages[0].title, "You died") == 0);
+    press(CJ_K_ENTER);
+    run(1.0);
     CHECK(strcmp(g.level_id, "C1") == 0);
+    run(1.0);
     walk_into_exit("next");
-    run(0.7);
+    run(1.2);
     CHECK(strcmp(g.level_id, "L3") == 0);
 
     /* level 7's wrong exit: the green cemetery, then level 6 */
     game_goto(&g, "L7");
     walk_into_exit("bad");
-    run(0.7);
+    run(0.5);
+    press(CJ_K_SPACE);
+    run(1.0);
     CHECK(strcmp(g.level_id, "C2") == 0);
+    run(1.0);
     walk_into_exit("next");
-    run(0.7);
+    run(1.2);
     CHECK(strcmp(g.level_id, "L6") == 0);
 
-    /* a fall restarts the level */
-    game_goto(&g, "L1");
-    g.world.player.y = 520;
-    run(0.05);
-    CHECK(g.state == CJ_GS_DYING && g.deaths == 1);
-    run(1.0);
-    CHECK(g.state == CJ_GS_PLAY && strcmp(g.level_id, "L1") == 0);
-    CHECK_NEAR(g.world.player.x, g.world.spawn_x + 6, 1e-9);
+    /* a fall restarts the level (no title card); the death is counted and saved */
+    {
+        int d0;
+        char *text = NULL;
+        game_goto(&g, "L1");
+        d0 = g.save.deaths;
+        g.world.player.y = 520;
+        run(0.05);
+        CHECK(g.state == CJ_GS_DYING && g.save.deaths == d0 + 1);
+        run(1.3);
+        CHECK(g.state == CJ_GS_PLAY && strcmp(g.level_id, "L1") == 0);
+        CHECK_NEAR(g.world.player.x, g.world.spawn_x + 6, 1e-9);
+        CHECK(plat_load_save(&text) > 0 && strstr(text, "done L1") != NULL);
+        free(text);
 
-    /* the boss sends him back to level 9; the red lever starts the countdown, the blast kills */
-    game_goto(&g, "L10");
-    g.world.player.x = g.world.player.px = 300; /* in his way (at the far left, under his fork, he would be safe) */
-    while (g.state == CJ_GS_PLAY && g.world.t < 10) run(0.1);
-    CHECK(g.state == CJ_GS_DYING && g.deaths == 2);
-    run(1.0);
-    CHECK(strcmp(g.level_id, "L9") == 0 && g.state == CJ_GS_PLAY);
-    game_goto(&g, "L2");
-    g.world.player.x = g.world.player.px = 584;
-    run(0.05);
-    CHECK(g.world.alarm && g.count == 10 && g.world.has_bunker);
-    run(11.0); /* 10 s, the blast, then the level again */
-    CHECK(g.deaths == 3 && strcmp(g.level_id, "L2") == 0 && !g.world.alarm);
+        /* the boss sends him back to level 9; the red lever starts the countdown, the blast kills */
+        game_goto(&g, "L10");
+        g.world.player.x = g.world.player.px = 300; /* in his way (at the far left, under his fork, he would be safe) */
+        while (g.state == CJ_GS_PLAY && g.world.t < 10) run(0.1);
+        CHECK(g.state == CJ_GS_DYING && g.save.deaths == d0 + 2);
+        run(1.5);
+        CHECK(strcmp(g.level_id, "L9") == 0);
+        game_goto(&g, "L2");
+        g.world.player.x = g.world.player.px = 584;
+        run(0.05);
+        CHECK(g.world.alarm && g.count == 10 && g.world.has_bunker);
+        run(11.5); /* 10 s, the blast, then the level again */
+        CHECK(g.save.deaths == d0 + 3 && strcmp(g.level_id, "L2") == 0 && !g.world.alarm);
+    }
 
-    /* level 10's valve: the finale, the princess runs to him, the rescue, then back to the start (for now) */
+    /* level 10's valve: the finale, the princess runs to him, the rescue, the ending's messages, the end screen */
     game_goto(&g, "L10");
     g.world.player.x = g.world.player.px = 584;
     run(0.05);
@@ -111,13 +137,74 @@ int main(void) {
     run(1.0);
     CHECK(g.state == CJ_GS_ENDING && g.fin.carry);
     run(3.0);
-    CHECK(strcmp(g.level_id, "L1") == 0 && g.state == CJ_GS_PLAY);
+    CHECK(g.overlay == CJ_OV_DIALOG && g.npages == 4);
+    for (i = 0; i < 4; i++) press(CJ_K_ENTER);
+    run(1.0);
+    CHECK(g.screen == CJ_SC_END && strcmp(g.level_id, "end") == 0 && save_done(&g.save, "L10"));
 
-    /* R restarts at once */
-    none.keys = CJ_K_R;
-    game_frame(&g, &none, CJ_DT);
-    none.keys = 0;
-    CHECK(g.state == CJ_GS_PLAY && g.world.t < 0.02);
+    /* R restarts the level through a quick iris */
+    game_goto(&g, "L3");
+    run(2.0);
+    press(CJ_K_R);
+    run(0.6);
+    CHECK(g.state == CJ_GS_PLAY && strcmp(g.level_id, "L3") == 0 && g.world.t < 0.5 && !g.iris.phase);
+
+    /* P pauses: the level stands still until P again */
+    {
+        double t0;
+        press(CJ_K_P);
+        CHECK(g.overlay == CJ_OV_PAUSE);
+        t0 = g.world.t;
+        run(1.0);
+        CHECK(g.world.t == t0);
+        press(CJ_K_P);
+        run(0.5);
+        CHECK(g.overlay == CJ_OV_NONE && g.world.t > t0);
+    }
+
+    /* the title: Enter tells the story (3 messages), then level 1 opens with its title card */
+    game_init(&g, NULL);
+    CHECK(g.screen == CJ_SC_TITLE);
+    press(CJ_K_ENTER);
+    CHECK(g.overlay == CJ_OV_DIALOG && g.npages == 3);
+    for (i = 0; i < 3; i++) press(CJ_K_ENTER);
+    run(0.5);
+    CHECK(strcmp(g.level_id, "L1") == 0 && g.state == CJ_GS_INTRO);
+    run(0.5);
+
+    /* H opens the level selector on the current level; the arrows and Enter pick another */
+    press(CJ_K_H);
+    run(0.5);
+    CHECK(g.screen == CJ_SC_SELECT && g.focus == 0);
+    press(CJ_K_RIGHT);
+    press(CJ_K_DOWN);
+    CHECK(g.focus == 6);
+    press(CJ_K_DOWN);
+    CHECK(g.focus == 11); /* Back */
+    press(CJ_K_UP);
+    press(CJ_K_RIGHT);
+    press(CJ_K_ENTER);
+    run(0.5);
+    CHECK(strcmp(g.level_id, "L7") == 0);
+
+    /* the settings: Escape closes them; the volume steps by 5 and is saved */
+    press(CJ_K_O);
+    CHECK(g.overlay == CJ_OV_OPTS);
+    press(CJ_K_ESC);
+    CHECK(g.overlay == CJ_OV_NONE);
+
+    /* the save: unknown keys are kept for later versions */
+    {
+        CjSave a, b;
+        char buf[4096];
+        save_defaults(&a);
+        save_parse(&a, "done L1 L2 C1\ndeaths 12\nvolume 40\nmuted 1\nsrBest 81.5\n");
+        CHECK(a.ndone == 3 && save_done(&a, "C1") && !save_done(&a, "L3") && a.deaths == 12 && a.volume == 40 && a.muted && a.rumble);
+        save_format(&a, buf, sizeof buf);
+        save_defaults(&b);
+        save_parse(&b, buf);
+        CHECK(b.ndone == 3 && b.deaths == 12 && b.volume == 40 && b.muted && strstr(b.extra, "srBest 81.5") != NULL);
+    }
 
     /* "Controller ready" toast, gone after 2.6 s */
     game_init(&g, NULL);

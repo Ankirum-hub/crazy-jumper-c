@@ -33,6 +33,7 @@ int  finale_done(const CjFinale *f);
 void finale_draw_back(const CjFinale *f, const CjWorld *w, const char *id, double t);
 void finale_draw_boss(const CjFinale *f, double t);
 void finale_draw_princess(const CjFinale *f, const CjWorld *w, double t);
+void finale_draw_end_princess(const CjWorld *w, double t);
 void finale_draw_carry(const CjFinale *f, const CjWorld *w, double t);
 
 #endif

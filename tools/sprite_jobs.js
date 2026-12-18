@@ -30,6 +30,7 @@ function sprRender(job) {
 /* ---- level backgrounds: the static scenery behind the tiles (paintBackground) ---- */
 const SPR_LEVELS = ['title', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'L8', 'L9', 'L10', 'C1', 'C2', 'end'];
 for (const id of SPR_LEVELS) sprite('backgrounds', id, [0, 0, WW, WH], g => paintBackground(g, LEVELS[id].theme, id, false), true);
+sprite('backgrounds', 'select', [0, 0, WW, WH], g => paintBackground(g, 'sky', 'select', false), true); /* the level selector: no level, the sky theme */
 
 /* ---- tiles: one sprite per theme, neighbour mask and variant ----
    mask bits: 1 a block above, 2 on the right, 4 below, 8 on the left. Each sprite holds the block, its rounded
@@ -273,6 +274,43 @@ sprite('foes', 'boss_fork', [-72, -24, 14, 26], g => { /* (0, 0): the fist, (70,
   g.fillStyle = BC; ell(g, 69, 116, 11.5, 11); g.fill(); g.stroke();
   g.strokeStyle = 'rgba(60,25,8,0.55)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(61, 112); g.lineTo(69, 112); g.moveTo(60, 117); g.lineTo(69, 117); g.moveTo(61, 122); g.lineTo(69, 122); g.stroke();
 });
+
+/* ---- menus and HUD (group "ui") ---- */
+/* the title's letters (drawTitle), each one with its shadow, outline, gradient and shine, (0, 0) its centre; the C code
+   lays them out, bobs and tilts them. Named by character code */
+{
+  let fs = 56;
+  for (; fs > 20; fs -= 2) {
+    const g = document.createElement('canvas').getContext('2d'); g.font = `${fs}px ${FONT_D}`;
+    if ([...'CRAZY JUMPER !'].reduce((a, ch) => a + (ch === ' ' ? fs * 0.32 : g.measureText(ch).width + 1), 0) <= 560) break;
+  }
+  for (const ch of new Set('CRAZYJUMPER!')) sprite('ui', `title_${ch.charCodeAt(0)}`, [-40, -40, 44, 44], g => {
+    g.font = `${fs}px ${FONT_D}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    g.fillStyle = 'rgba(40,10,20,0.4)'; g.fillText(ch, 3, 6);
+    g.lineWidth = 9; g.strokeStyle = '#3b0d12'; g.strokeText(ch, 0, 0);
+    const gr = g.createLinearGradient(0, -24, 0, 24); gr.addColorStop(0, '#ffe45a'); gr.addColorStop(0.5, '#ff7d1f'); gr.addColorStop(1, '#e0251c');
+    g.fillStyle = gr; g.fillText(ch, 0, 0);
+    g.lineWidth = 1.6; g.strokeStyle = 'rgba(255,255,255,0.65)'; g.strokeText(ch, -0.5, -1);
+  });
+}
+/* the level selector's cards (drawLevelCard, 96 x 92, (0, 0) the top-left corner), with and without the focus frame;
+   the tick of a cleared level is drawn over them (card_done, (0, 0) the card's corner) */
+LEVEL_ORDER.forEach((id, i) => {
+  sprite('ui', `card_${id}`, [-4, -4, 102, 102], g => drawLevelCard(g, 0, 0, 96, 92, i + 1, LEVELS[id].theme, false, {}));
+  sprite('ui', `card_${id}_focus`, [-4, -4, 102, 102], g => drawLevelCard(g, 0, 0, 96, 92, i + 1, LEVELS[id].theme, false, { focus: true }));
+});
+sprite('ui', 'card_done', [70, 0, 96, 26], g => { const x = 0, y = 0, w = 96;
+  g.fillStyle = '#ffd23f'; ell(g, x + w - 12, y + 12, 10, 10); g.fill(); g.lineWidth = 2; g.strokeStyle = '#1a2b52'; g.stroke();
+  g.strokeStyle = '#1a2b52'; g.lineWidth = 2.6; g.lineCap = 'round'; g.beginPath(); g.moveTo(x + w - 17, y + 12); g.lineTo(x + w - 13, y + 16); g.lineTo(x + w - 7, y + 8); g.stroke(); });
+/* the HUD's round buttons (26 x 26, (0, 0) the top-left corner) and the skull of the death count ((0, 0) its centre) */
+sprite('ui', 'icon_pause', [-1, -1, 27, 27], g => drawPauseIcon(g, 0, 0, false));
+sprite('ui', 'icon_gear', [-1, -1, 27, 27], g => drawGearIcon(g, 0, 0, false));
+sprite('ui', 'icon_sound', [-1, -1, 27, 27], g => drawSoundIcon(g, 0, 0, false, false));
+sprite('ui', 'icon_muted', [-1, -1, 27, 27], g => drawSoundIcon(g, 0, 0, true, false));
+sprite('ui', 'skull', [-8, -8, 8, 8], g => drawSkull(g, 0, 0, 1));
+/* the title's locked buttons (Speedrun, Customize: 160 x 48): the grey veil and the padlock note; (0, 0) the button's corner */
+sprite('ui', 'locked', [-2, -2, 420, 50], g => drawLockedRun(g, { x: 0, y: 0, w: 160, h: 48 }, false));
+sprite('ui', 'locked_focus', [-2, -2, 480, 50], g => drawLockedRun(g, { x: 0, y: 0, w: 160, h: 48 }, true));
 
 window.__sprites = {
   list: groups => Object.keys(SPR).filter(k => !groups.length || groups.some(g => k === g || k.startsWith(g + '/')))

@@ -296,6 +296,16 @@ static void draw_player(const CjScene *s) {
     }
 }
 
+void render_backdrop(const char *id, const char *theme, double t) {
+    CjScene sc;
+    memset(&sc, 0, sizeof sc);
+    sc.id = id;
+    sc.t = t;
+    spr_draw(spr("backgrounds", id), 0, 0, 0xffffffff);
+    draw_clouds(&sc, theme_of(theme), 320);
+    draw_animated_back(&sc, theme_of(theme));
+}
+
 void render_level(const CjScene *s) {
     const Theme *th = theme_of(s->w->def->theme);
     const CjPlayer *p = &s->w->player;
@@ -311,6 +321,7 @@ void render_level(const CjScene *s) {
     foes_draw_signs(s);
     draw_exits(s);
     foes_draw_mid(s);
+    if (strcmp(s->id, "end") == 0) finale_draw_end_princess(s->w, s->t);
     if (s->fin->carry) finale_draw_carry(s->fin, s->w, s->t);
     else if (s->draw_player && s->w->has_player) draw_player(s);
     foes_draw_front(s);

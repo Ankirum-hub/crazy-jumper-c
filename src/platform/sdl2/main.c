@@ -11,6 +11,7 @@
 
 #include "../../game/cj.h"
 #include "../../game/game.h"
+#include "../../game/menu.h"
 #include "../platform.h"
 
 #define MAX_IMAGES 512
@@ -210,18 +211,87 @@ static void read_pad(CjRawInput *r) {
     r->ly = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
 }
 
-static void toggle_fullscreen(void) {
-    Uint32 f = SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP;
-    SDL_SetWindowFullscreen(window, f ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+int plat_fullscreen(void) { return (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0; }
+
+void plat_set_fullscreen(int on) {
+    if (on != plat_fullscreen()) SDL_SetWindowFullscreen(window, on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+}
+
+void plat_rumble(float strong, float weak, int ms) {
+    if (pad) SDL_GameControllerRumble(pad, (Uint16)(strong * 65535), (Uint16)(weak * 65535), (Uint32)ms);
+}
+
+/* the save: save.txt in the player's data folder (AppData, Application Support, ~/.local/share) */
+static const char *save_path(const char *file) {
+    static char path[1200];
+    char *dir = SDL_GetPrefPath("Anki", "CrazyJumper");
+    if (!dir) return NULL;
+    snprintf(path, sizeof path, "%s%s", dir, file);
+    SDL_free(dir);
+    return path;
+}
+
+long plat_load_save(char **out) {
+    const char *path = save_path("save.txt");
+    SDL_RWops *f;
+    Sint64 n;
+    *out = NULL;
+    if (!path || !(f = SDL_RWFromFile(path, "rb"))) return -1;
+    n = SDL_RWsize(f);
+    if (n < 0 || n > (1 << 20) || !(*out = (char *)malloc((size_t)n + 1))) { SDL_RWclose(f); return -1; }
+    if (SDL_RWread(f, *out, 1, (size_t)n) != (size_t)n) { SDL_RWclose(f); free(*out); *out = NULL; return -1; }
+    (*out)[n] = 0;
+    SDL_RWclose(f);
+    return (long)n;
+}
+
+int plat_store_save(const char *data, long n) {
+    /* written to a new file first, then put in place: a crash never leaves half a save */
+    char tmp[1200], dst[1200];
+    const char *p = save_path("save.tmp");
+    SDL_RWops *f;
+    if (!p) return 0;
+    snprintf(tmp, sizeof tmp, "%s", p);
+    snprintf(dst, sizeof dst, "%s", save_path("save.txt"));
+    if (!(f = SDL_RWFromFile(tmp, "wb"))) return 0;
+    if (SDL_RWwrite(f, data, 1, (size_t)n) != (size_t)n) { SDL_RWclose(f); return 0; }
+    SDL_RWclose(f);
+    remove(dst); /* rename() does not replace a file on Windows */
+    return rename(tmp, dst) == 0;
+}
+
+static void toggle_fullscreen(void) { plat_set_fullscreen(!plat_fullscreen()); }
+
+/* --press: the keys held during the frame [t, t + dt) */
+static uint32_t script_keys(const char *script, double t, double dt) {
+    static const struct { const char *name; uint32_t bit; } K[] = {
+        {"left", CJ_K_LEFT}, {"right", CJ_K_RIGHT}, {"up", CJ_K_UP}, {"down", CJ_K_DOWN}, {"space", CJ_K_SPACE},
+        {"enter", CJ_K_ENTER}, {"esc", CJ_K_ESC}, {"p", CJ_K_P}, {"r", CJ_K_R}, {"h", CJ_K_H}, {"o", CJ_K_O}, {"m", CJ_K_M},
+    };
+    uint32_t m = 0;
+    const char *p = script;
+    while (*p) {
+        char name[16];
+        double at;
+        size_t k;
+        if (sscanf(p, "%15[a-z]@%lf", name, &at) == 2 && at >= t && at < t + dt)
+            for (k = 0; k < sizeof K / sizeof K[0]; k++) if (strcmp(K[k].name, name) == 0) m |= K[k].bit;
+        p = strchr(p, ',');
+        if (!p) break;
+        p++;
+    }
+    return m;
 }
 
 int main(int argc, char **argv) {
     static CjGame game;
     SDL_DisplayMode dm;
     int scale = 1, shot_frames = 0;
-    const char *shot = NULL, *level = NULL;
+    const char *shot = NULL, *level = NULL, *presses = NULL;
     double shot_time = 0, place_x = -1, place_y = -1;
     Uint64 last, freq;
+    float mouse_x = -99, mouse_y = -99;
+    int mouse_in = 0, mouse_down = 0;
     int i;
 
     for (i = 1; i + 1 < argc; i++) {
@@ -229,6 +299,7 @@ int main(int argc, char **argv) {
         if (strcmp(argv[i], "--level") == 0) level = argv[i + 1];      /* start in this level (L1..L10, C1, C2) */
         if (strcmp(argv[i], "--shot-time") == 0) shot_time = atof(argv[i + 1]); /* play that many seconds first */
         if (strcmp(argv[i], "--place") == 0) sscanf(argv[i + 1], "%lf,%lf", &place_x, &place_y); /* put him there */
+        if (strcmp(argv[i], "--press") == 0) presses = argv[i + 1]; /* keys pressed during --shot-time: "enter@0.5,o@2" */
     }
 
     /* controller buttons by position: the bottom face button is always "A" */
@@ -261,8 +332,13 @@ int main(int argc, char **argv) {
     }
     if (shot && shot_time > 0) { /* idle play up to the moment to capture */
         CjRawInput idle;
+        double t = 0;
         memset(&idle, 0, sizeof idle);
-        while (shot_time > 0) { game_frame(&game, &idle, 1.0 / 60); shot_time -= 1.0 / 60; }
+        while (t < shot_time) {
+            idle.keys = presses ? script_keys(presses, t, 1.0 / 60) : 0;
+            game_frame(&game, &idle, 1.0 / 60);
+            t += 1.0 / 60;
+        }
     }
 
     freq = SDL_GetPerformanceFrequency();
@@ -281,8 +357,22 @@ int main(int argc, char **argv) {
                     (e.key.keysym.sym == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT))))
                     toggle_fullscreen();
                 break;
-            case SDL_MOUSEMOTION:
+            case SDL_MOUSEMOTION: /* in logical pixels: SDL_RenderSetLogicalSize converts them */
                 raw.mouse_moved += sqrtf((float)(e.motion.xrel * e.motion.xrel + e.motion.yrel * e.motion.yrel));
+                mouse_x = (float)e.motion.x; mouse_y = (float)e.motion.y; mouse_in = 1;
+                break;
+            case SDL_MOUSEBUTTONDOWN:
+                if (e.button.button == SDL_BUTTON_LEFT) {
+                    mouse_x = (float)e.button.x; mouse_y = (float)e.button.y; mouse_in = 1;
+                    mouse_down = 1; raw.mouse_clicked = 1;
+                }
+                break;
+            case SDL_MOUSEBUTTONUP:
+                if (e.button.button == SDL_BUTTON_LEFT) mouse_down = 0;
+                break;
+            case SDL_WINDOWEVENT:
+                if (e.window.event == SDL_WINDOWEVENT_LEAVE) mouse_in = 0;
+                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST && !shot) menu_focus_lost(&game);
                 break;
             case SDL_CONTROLLERDEVICEADDED: open_first_pad(); break;
             case SDL_CONTROLLERDEVICEREMOVED:
@@ -295,6 +385,7 @@ int main(int argc, char **argv) {
             default: break;
             }
         }
+        raw.mouse_x = mouse_x; raw.mouse_y = mouse_y; raw.mouse_in = mouse_in; raw.mouse_down = mouse_down;
         raw.keys = read_keys();
         read_pad(&raw);
 

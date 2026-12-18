@@ -43,4 +43,15 @@ void plat_set_offset(float x, float y);
  * buffer. Returns its size, or -1. The caller frees *out with free(). */
 long plat_read_asset(const char *path, char **out);
 
+/* The save file (progress and settings), kept in the player's own data folder.
+ * plat_load_save works like plat_read_asset; plat_store_save returns 1 on success. */
+long plat_load_save(char **out);
+int  plat_store_save(const char *data, long n);
+
+/* Window and controller. */
+void plat_set_fullscreen(int on);
+int  plat_fullscreen(void);
+/* Controller vibration: strong and weak motors 0..1, for ms milliseconds. */
+void plat_rumble(float strong, float weak, int ms);
+
 #endif
