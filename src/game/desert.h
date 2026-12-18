@@ -10,5 +10,7 @@ void desert_scenery(double t, double cx);
 void desert_ground(const CjWorld *w, const char *id, double cx, double t);
 /* cacti, skeletons and drums of death in view; a: the step's interpolation */
 void desert_foes(const CjWorld *w, double a, double t);
+/* what flies (2-2's eagles): over the explorer */
+void desert_sky(const CjWorld *w, double a, double t);
 
 #endif

@@ -89,6 +89,7 @@ void game_go(CjGame *g, const char *id, int restart, int fast, double at_x, doub
         at_x = on ? p->x + p->w / 2 : 320;
         at_y = on ? p->y + p->h / 2 : 240;
     }
+    if (g->loaded && g->world.cam.on) at_x -= g->world.cam.x; /* wide levels: the iris is on screen */
     if (g->state == CJ_GS_PLAY || g->state == CJ_GS_INTRO) g->state = CJ_GS_FROZEN, g->frozen_kind[0] = 0;
     ir->phase = 1; ir->t = 0; ir->dur = fast ? 0.26 : 0.42; ir->x = at_x; ir->y = at_y;
     snprintf(ir->next, sizeof ir->next, "%s", id);

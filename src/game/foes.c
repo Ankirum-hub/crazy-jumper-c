@@ -230,6 +230,7 @@ void foes_draw_mid(const CjScene *s) {
 
 void foes_draw_front(const CjScene *s) {
     int i;
+    desert_sky(s->w, s->a, s->t); /* 2-2: eagles over the explorer */
     for (i = 0; i < s->w->nbats; i++) {
         const CjBat *b = &s->w->bats[i];
         if (s->fx_bat != i + 1) draw_bat(b, lerp(b->px, b->x, s->a), lerp(b->py, b->y, s->a), s->t);

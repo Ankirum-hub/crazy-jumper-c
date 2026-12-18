@@ -71,7 +71,7 @@
 #define CJ_MAX_SKELS 12
 #define CJ_MAX_ROLLERS 8
 #define CJ_MAX_CACTI 16
-#define CJ_MAX_DECOS 8
+#define CJ_MAX_DECOS 16
 #define CJ_MAX_CROCS 8
 #define CJ_MAX_EAGLES 8
 

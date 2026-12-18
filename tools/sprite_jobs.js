@@ -346,7 +346,7 @@ window.__sprites = {
    (0, 0) the foot of the trunk), the walking skeletons (skel<f>_<j>: phase f / SPR_SKEL_F of a stride, jaw j / 4,
    facing right, (0, 0) the middle of the feet), the drum of death (without its shadow; (0, 0) the axle), the scarab
    ((0, 0) where it sits, not bobbing) and the sandstone plates of each level (<id>_plate<i>, (0, 0) their corner). */
-const SPR_SKEL_F = 12;
+const SPR_SKEL_F = 12, SPR_CROC_F = 16, SPR_EAGLE_F = 12;
 {
   const seen = new Set();
   for (const [x, h] of DESERT_FAR.pyr) if (!seen.has('p' + h)) { seen.add('p' + h); sprite('desert', `pyramid_${h}`, [-h * 1.3, -h - 4, h * 1.3, 4], g => drawPyramid(g, 0, 0, h)); }
@@ -359,9 +359,15 @@ const SPR_SKEL_F = 12;
   for (let f = 0; f < SPR_SKEL_F; f++) for (let j = 0; j < 3; j++)
     sprite('desert', `skel${f}_${j}`, [-20, -42, 20, 6], g => drawSkeleton(g, 0, 0, { facing: 1, phase: f / SPR_SKEL_F * TAU, jaw: j * 0.3, nemes: true, eyes: 0.75 }));
   sprite('desert', 'roller', [-22, -22, 22, 22], g => drawRoller(g, 0, 0, 0, 0));
+  /* 2-2: the crocodile (croc<f>_<j>: time f / SPR_CROC_F of 2 pi, jaw j / 2, head to the right, (0, 0) its middle on the
+     water line, not bobbing) and the eagle (eagle<f>: wing beat f / SPR_EAGLE_F, facing right, (0, 0) its middle) */
+  for (let f = 0; f < SPR_CROC_F; f++) for (let j = 0; j < 3; j++)
+    sprite('desert', `croc${f}_${j}`, [-80, -40, 80, 20], g => drawCroc(g, 0, -Math.sin(f / SPR_CROC_F * TAU * 2.2) * 0.8, 1, f / SPR_CROC_F * TAU, { ph: 0, jaw: j / 2 }));
+  for (let f = 0; f < SPR_EAGLE_F; f++) sprite('desert', `eagle${f}`, [-50, -40, 50, 40], g => drawEagle(g, 0, 0, 1, f / SPR_EAGLE_F * TAU / 10, { ph: 0 }));
   sprite('desert', 'scarab', [-16, -34, 16, 4], g => drawScarab(g, 0, 0, 0));
   for (const id of ['D1', 'D2']) {
     const w = makeWorld(id);
-    findPlates(w).forEach((P, i) => sprite('desert', `${id}_plate${i}`, [-8, -14, P.w + 8, P.h + 8], g => { g.translate(-P.x, -P.y); drawPlate(g, P); }));
+    findPlates(w).forEach((P, i) => sprite('desert', `${id}_plate${i}`, [-8, -14, P.w + 8, P.h + 8], g => { g.translate(-P.x, -P.y); if (riverRock(w, P)) drawRiverPillar(g, P, 0); else drawPlate(g, P); }));
+    w.decos.forEach((d, i) => { if (d.kind !== 'scarab') sprite('desert', `${id}_deco${i}`, [-90, -200, 90, 30], g => { g.translate(-d.x, -d.y); drawRiverDecos(g, { decos: [d] }, d.x, 0); }); });
   }
 }
