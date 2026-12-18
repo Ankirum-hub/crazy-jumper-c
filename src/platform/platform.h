@@ -16,7 +16,9 @@
 typedef uint32_t CjColor;
 typedef struct { float x, y, w, h; } CjRect;
 
-enum { CJ_FLIP_X = 1, CJ_FLIP_Y = 2 };
+enum { CJ_FLIP_X = 1, CJ_FLIP_Y = 2, CJ_BLEND_ADD = 4 };
+
+typedef struct { float x, y; CjColor color; float u, v; } CjVertex;
 
 /* Images: name is relative to the assets folder, without ".png"
  * (e.g. "fonts/text", "sprites/meadow/block"). Returns a handle >= 0, or -1. */
@@ -25,6 +27,13 @@ void plat_image_size(int image, int *w, int *h);
 /* src in image pixels (NULL = whole image), dst in logical pixels.
  * tint multiplies the image colour; its alpha is the opacity. */
 void plat_draw_image(int image, const CjRect *src, const CjRect *dst, CjColor tint, int flags);
+/* Same, turned by angle (radians, clockwise on screen) about (cx, cy), a point
+ * given relative to dst's top-left corner. Flips apply before the turn. */
+void plat_draw_image_ex(int image, const CjRect *src, const CjRect *dst, float angle, float cx, float cy,
+                        CjColor tint, int flags);
+/* Triangles with a colour per corner (gradients), textured when image >= 0
+ * (u, v from 0 to 1). idx lists 3 vertex numbers per triangle. */
+void plat_draw_triangles(int image, const CjVertex *v, int nv, const int *idx, int ni, int flags);
 void plat_fill_rect(const CjRect *r, CjColor c);
 void plat_clear(CjColor c);
 

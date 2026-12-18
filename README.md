@@ -11,8 +11,8 @@ The web version remains the reference for levels, physics and behaviour.
 | `src/platform/platform.h` | What the game needs from the machine: images, rectangles, asset files |
 | `src/platform/sdl2/` | Windows, macOS and Linux (SDL2 + SDL2_image) |
 | `src/platform/null/` | Headless platform for the unit tests |
-| `assets/` | Data read at run time: fonts, levels (`assets/levels/*.txt`), then sprites and sounds |
-| `tools/` | Exporters from the web game: `gen_font.py` (fonts), `export_levels.js` (levels), `golden_player.js` (reference physics runs) |
+| `assets/` | Data read at run time: fonts, levels (`assets/levels/*.txt`), sprites (`assets/sprites/<group>/<name>.png`, origins in `sprites.txt`), then sounds |
+| `tools/` | Exporters from the web game: `gen_font.py` (fonts), `export_levels.js` (levels), `golden_player.js` (reference physics runs), `export_sprites.py` + `sprite_jobs.js` (sprites) |
 | `tests/` | Unit tests (`ctest`); `tests/golden/player.txt` holds runs recorded from the web game that the C physics must reproduce |
 
 A console port only adds a folder next to `src/platform/sdl2/`.
@@ -44,3 +44,14 @@ The first press on a controller that was already plugged in only switches to it 
 ## Fonts
 
 `assets/fonts/` holds bitmap versions of the web game's font subsets: Montserrat Black and Poppins Bold, both under the SIL Open Font License 1.1.
+
+## Sprites
+
+Sprites are drawn by the web game's own drawing code in headless Chrome and saved at 2x as separate PNGs:
+
+```
+pip install playwright
+CHROME=/path/to/chrome python3 tools/export_sprites.py <web-game-src-dir>
+```
+
+Each group folder has a `sprites.txt` manifest (`<name> <ox> <oy>`, the offset of the image's top-left corner from the sprite's origin, in game pixels). Tiles are autotiled by a 4-bit neighbour mask (`m0`..`m15`) with 4 variants (`v0`..`v3`).

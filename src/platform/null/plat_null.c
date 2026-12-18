@@ -13,6 +13,13 @@ void plat_image_size(int image, int *w, int *h) { (void)image; *w = *h = 0; }
 void plat_draw_image(int image, const CjRect *src, const CjRect *dst, CjColor tint, int flags) {
     (void)image; (void)src; (void)dst; (void)tint; (void)flags;
 }
+void plat_draw_image_ex(int image, const CjRect *src, const CjRect *dst, float angle, float cx, float cy,
+                        CjColor tint, int flags) {
+    (void)image; (void)src; (void)dst; (void)angle; (void)cx; (void)cy; (void)tint; (void)flags;
+}
+void plat_draw_triangles(int image, const CjVertex *v, int nv, const int *idx, int ni, int flags) {
+    (void)image; (void)v; (void)nv; (void)idx; (void)ni; (void)flags;
+}
 void plat_fill_rect(const CjRect *r, CjColor c) { (void)r; (void)c; }
 void plat_clear(CjColor c) { (void)c; }
 

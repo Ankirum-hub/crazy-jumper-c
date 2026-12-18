@@ -1,0 +1,23 @@
+# <name> <origin x> <origin y>: logical position of the image's top-left corner (images are 2x)
+leg -3.5 -2
+arm -3 -2.5
+backpack -11 -19.5
+torso -6.5 -19
+holster -6.5 -13
+holster_empty -3.5 -10.5
+scarf_knot_red -5.5 -19
+scarf_tail_red -6.5 -1
+scarf_knot_blue -5.5 -19
+scarf_tail_blue -6.5 -1
+scarf_knot_purple -5.5 -19
+scarf_tail_purple -6.5 -1
+head_normal -8 -8.5
+head_blink -8 -8.5
+head_shock -8 -8.5
+head_dead -8 -8.5
+head_love -8 -8.5
+blush -4.5 -1
+hat_safari -12 -8.5
+hat_gold -12 -8
+hat_top -11.5 -15
+hat_beret -9.5 -11.5
