@@ -357,7 +357,8 @@ static void step(CjGame *g, double dt) {
                 g->state_t = 0;
                 break;
             }
-            if (e->type == CJ_EV_DIE || e->type == CJ_EV_NUKE) { die(g, e->type == CJ_EV_DIE ? e : NULL); break; } /* the blast's own scene: step 4b */
+            if (e->type == CJ_EV_DIE) { die(g, e); break; }
+            if (e->type == CJ_EV_NUKE) { CjEvent n = *e; n.cause = CJ_DIE_NUKE; die(g, &n); break; } /* the blast */
             if (e->type == CJ_EV_EXIT) { on_exit(g, e); break; }
         }
         if (g->state == CJ_GS_PLAY && g->world.alarm && !g->world.alarm_done) alarm_tick(g, dt);
@@ -371,7 +372,7 @@ static void step(CjGame *g, double dt) {
         if (g->state == CJ_GS_DYING && g->dx.kind != DX_NONE) { /* the scene, then the level again */
             dx_update(&g->dx, &g->world, &g->fx, dt);
             take_dx(g);
-            if (g->dx.done && !g->iris.phase) game_go(g, g->level_id, 1, 1, g->dx.at_x, g->dx.at_y);
+            if (g->dx.done && !g->iris.phase) game_go(g, g->dx.to_l9 ? "L9" : g->level_id, !g->dx.to_l9, 1, g->dx.at_x, g->dx.at_y);
         } else if (g->state == CJ_GS_DYING && g->state_t >= DEATH_TIME && !g->iris.phase) { /* the world stands still meanwhile */
             const CjPlayer *p = &g->world.player;
             game_go(g, g->next_id, strcmp(g->next_id, g->level_id) == 0, 1, p->x + p->w / 2, p->y + p->h / 2);

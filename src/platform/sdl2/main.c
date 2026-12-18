@@ -136,7 +136,7 @@ void plat_draw_triangles(int image, const CjVertex *v, int nv, const int *idx, i
     }
     if (flags & CJ_BLEND_ATOP) {
         if (t || SDL_SetRenderDrawBlendMode(renderer, bm_atop) != 0) return; /* no custom modes: no tint */
-    } else SDL_SetRenderDrawBlendMode(renderer, (flags & CJ_BLEND_ADD) ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND);
+    } else SDL_SetRenderDrawBlendMode(renderer, (flags & CJ_BLEND_MUL) ? SDL_BLENDMODE_MOD : (flags & CJ_BLEND_ADD) ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND);
     SDL_RenderGeometry(renderer, t, buf, nv, idx, ni);
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
 }

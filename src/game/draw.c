@@ -51,6 +51,48 @@ void draw_ellipse(double x, double y, double rx, double ry, CjColor c, int flags
     plat_draw_triangles(-1, v, SEG + 1, idx, SEG * 3, flags);
 }
 
+void draw_ellipse_shaded(double x, double y, double rx, double ry, CjShade col, const void *u, int flags) {
+    enum { RINGS = 5, SEGS = 28 };
+    CjVertex v[1 + RINGS * SEGS];
+    int idx[SEGS * 3 + (RINGS - 1) * SEGS * 6], i, r, m = 0;
+    v[0] = vtx(x, y, col(x, y, u));
+    for (r = 0; r < RINGS; r++)
+        for (i = 0; i < SEGS; i++) {
+            double a = CJ_TAU * i / SEGS, k = (r + 1.0) / RINGS, px = x + cos(a) * rx * k, py = y + sin(a) * ry * k;
+            v[1 + r * SEGS + i] = vtx(px, py, col(px, py, u));
+        }
+    for (i = 0; i < SEGS; i++) { idx[m++] = 0; idx[m++] = 1 + i; idx[m++] = 1 + (i + 1) % SEGS; }
+    for (r = 0; r + 1 < RINGS; r++)
+        for (i = 0; i < SEGS; i++) {
+            int a = 1 + r * SEGS + i, b = 1 + r * SEGS + (i + 1) % SEGS;
+            idx[m++] = a; idx[m++] = b; idx[m++] = a + SEGS;
+            idx[m++] = b; idx[m++] = b + SEGS; idx[m++] = a + SEGS;
+        }
+    plat_draw_triangles(-1, v, 1 + RINGS * SEGS, idx, m, flags);
+}
+
+CjColor grad_at(const double *stop, const CjColor *col, int n, double k) {
+    int i;
+    if (k <= stop[0]) return col[0];
+    for (i = 1; i < n; i++)
+        if (k <= stop[i]) return col_mix(col[i - 1], col[i], (k - stop[i - 1]) / (stop[i] - stop[i - 1]));
+    return col[n - 1];
+}
+
+/* the largest w with |p - c(w)| = r(w), r(w) >= 0, as canvas createRadialGradient */
+CjColor radial_at(double x, double y, const void *radial) {
+    const CjRadial *g = (const CjRadial *)radial;
+    double cdx = g->x1 - g->x0, cdy = g->y1 - g->y0, dr = g->r1 - g->r0, pdx = x - g->x0, pdy = y - g->y0;
+    double a = cdx * cdx + cdy * cdy - dr * dr, b = pdx * cdx + pdy * cdy + g->r0 * dr, c = pdx * pdx + pdy * pdy - g->r0 * g->r0, w;
+    if (fabs(a) < 1e-9) w = b != 0 ? c / (2 * b) : 0;
+    else {
+        double disc = b * b - a * c, s = sqrt(fmax(0, disc)), w1 = (b + s) / a, w2 = (b - s) / a;
+        w = fmax(w1, w2);
+        if (g->r0 + w * dr < 0) w = fmin(w1, w2);
+    }
+    return grad_at(g->stop, g->col, g->n, fmax(0, fmin(1, w)));
+}
+
 void draw_ellipse_line(double x, double y, double rx, double ry, double width, CjColor c) {
     CjVertex v[SEG * 2];
     int idx[SEG * 6], i;

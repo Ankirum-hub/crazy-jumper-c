@@ -315,6 +315,7 @@ void render_level(const CjScene *s) {
     spr_draw(spr("backgrounds", s->id), 0, 0, 0xffffffff);
     draw_clouds(s, th, px);
     draw_animated_back(s, th);
+    if (s->dx) dx_draw_back(s->dx, s->t); /* level 2: the mushroom cloud */
     plat_set_offset((float)s->ox, (float)s->oy);
     draw_tiles(s, th);
     draw_props(s);
@@ -329,5 +330,6 @@ void render_level(const CjScene *s) {
     foes_draw_front(s);
     if (s->dx) dx_draw(s->dx, s->w, s->t);
     fx_draw(s->fx);
+    if (s->dx) dx_draw_top(s->dx, s->t);
     plat_set_offset(0, 0);
 }

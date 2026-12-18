@@ -91,7 +91,7 @@ typedef struct { double x, y; int on; } CjLever;
 typedef struct { double x, y; char text[64]; } CjSign;
 typedef struct { double x, y, px, vx, dist, tt, wait; int soaked; } CjBoss;
 typedef struct { double fx, fy, ux, uy, tip_x, tip_y; } CjFork;
-typedef struct { double a, fx, fy, lift, roar; } CjBossPose;
+typedef struct { double a, fx, fy, lift, roar, full, chew; } CjBossPose; /* full, chew: cheeks stuffed (level 10's death) */
 
 typedef enum {
     CJ_EV_JUMP, CJ_EV_LAND, CJ_EV_BONK, CJ_EV_DIE, CJ_EV_EXIT,
@@ -104,7 +104,8 @@ typedef enum {
 typedef enum {
     CJ_DIE_NONE, CJ_DIE_FALL, CJ_DIE_LAVA, CJ_DIE_SPEAR, CJ_DIE_TILE,
     CJ_DIE_PIT, CJ_DIE_STAKES, CJ_DIE_SPIKE,
-    CJ_DIE_GHOST, CJ_DIE_BAT, CJ_DIE_BULLET, CJ_DIE_BOSS
+    CJ_DIE_GHOST, CJ_DIE_BAT, CJ_DIE_BULLET, CJ_DIE_BOSS,
+    CJ_DIE_NUKE                 /* level 2: the blast at the end of the countdown (never from the physics) */
 } CjDeath;
 
 typedef struct {

@@ -346,7 +346,7 @@ void finale_draw_boss(const CjFinale *f, double t) {
     double m = smooth(FIN_MELT0, FIN_MELT1, f->t), cx = f->bx + 100, fy = f->by + 192, k;
     if (m < 1 && f->t < FIN_MELT1 + 0.4) { /* sagging and going soft under the water */
         double sh = f->t > FIN_BURST ? sin(t * 60) * 1.2 * (1 - m) : 0;
-        CjBossPose P;
+        CjBossPose P = {0, 70, 116, 0, 0, 0, 0};
         P.a = 0.25 * smooth(0, 0.5, f->t); P.fx = 70; P.fy = 116; P.lift = 0;
         P.roar = f->t > FIN_BURST ? 1 : 0.6 * smooth(0, 0.4, f->t);
         draw_boss_ex(f->bx + sh, f->by, t, f->walk, &P, 1 + 0.35 * m, fmax(0.06, 1 - 0.88 * m), cx, fy, 1 - smooth(0.65, 1, m));

@@ -238,8 +238,9 @@ sprite('foes', 'boss_body', [50, 76, 166, 178], g => { /* the back arm and the b
     g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(x - 3, y - 4, 1.4, 1.4); g.fillRect(x + 1, y - 1, 1.4, 1.4);
   });
 });
-function sprBossHead(g, roar) {
+function sprBossHead(g, roar, mouthOnly) { /* mouthOnly: just the mouth, drawn again over his stuffed cheeks */
   g.translate(-96, -70); g.lineJoin = 'round'; g.lineCap = 'round';
+  if (!mouthOnly) {
   const hg = g.createRadialGradient(80, 28, 10, 96, 50, 64); hg.addColorStop(0, '#e9a05d'); hg.addColorStop(0.6, '#c0732f'); hg.addColorStop(1, '#91501f');
   g.fillStyle = hg; g.strokeStyle = BLINE; g.lineWidth = 3.2; ell(g, 96, 50, 56, 44); g.fill(); g.stroke();
   g.strokeStyle = 'rgba(255,247,236,0.85)'; g.lineWidth = 2.2; g.setLineDash([5, 4]); ell(g, 96, 50, 49, 37.5); g.stroke(); g.setLineDash([]);
@@ -252,6 +253,7 @@ function sprBossHead(g, roar) {
   });
   g.strokeStyle = BICE; g.lineWidth = 4.5;
   g.beginPath(); g.moveTo(52, 30); g.lineTo(77, 39); g.moveTo(90, 39); g.lineTo(114, 29); g.stroke();
+  }
   if (roar > 0.04) {
     const o = roar;
     g.fillStyle = '#3a0d08'; g.beginPath(); g.moveTo(58, 72); g.quadraticCurveTo(83, 60 - 3 * o, 108, 72); g.quadraticCurveTo(83, 86 + 22 * o, 58, 72); g.fill();
@@ -326,6 +328,11 @@ sprite('death', 'sweat', [-4, -5, 4, 3], g => drawSweat(g, 0, 0, 1));
 const SPR_FEED_P = 6, SPR_FEED_F = 8; /* feeding: plump p / (SPR_FEED_P - 1), wings sin(t * 9) */
 for (let p = 0; p < SPR_FEED_P; p++) for (let i = 0; i < SPR_FEED_F; i++)
   sprite('death', `bat_feed${p}_${i}`, [-26, -26, 26, 26], g => drawBat(g, 0, 0, i / SPR_FEED_F * TAU / 9, 1, 'feed', p / (SPR_FEED_P - 1)));
+/* level 10: the mouth alone (over the cheeks), the tips of the tines over a skewered explorer (the fork's frame,
+   (0, 0) the fist); the nuke: the x-ray skeleton */
+for (let i = 0; i <= SPR_ROARS; i++) sprite('death', `boss_mouth${i}`, [-62, -72, 62, 44], g => sprBossHead(g, i / SPR_ROARS, true));
+sprite('death', 'fork_tips', [-72, -22, -54, 24], g => { g.translate(-70, -116); drawForkTips(g); });
+sprite('death', 'skel_xray', [-18, -40, 18, 6], g => drawSkeleton(g, 0, 0, { facing: 1, pose: 'shock', xray: true }));
 for (let i = 0; i < SPR_BAT_FRAMES; i++) sprite('death', `bat_fat${i}`, [-26, -26, 26, 26], g => drawBat(g, 0, 0, i / SPR_BAT_FRAMES * TAU / 19, 1, 'fly', 1));
 
 window.__sprites = {

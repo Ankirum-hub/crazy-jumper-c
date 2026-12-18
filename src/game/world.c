@@ -302,8 +302,8 @@ static void mix_pose(CjBossPose *P, const CjBossPose *a, const CjBossPose *b, do
 
 /* the opening move: walking from the first moment, he winds up, thrusts the fork straight up, holds it, lowers it */
 CjBossPose boss_pose(const CjBoss *b) {
-    static const CjBossPose REST = {0, 70, 116, 0, 0}, BACK = {-0.22, 80, 124, 0, 0}, UP = {M_PI / 2, 26, 34, 0, 0};
-    CjBossPose P = {0, 70, 116, 0, 0};
+    static const CjBossPose REST = {0, 70, 116, 0, 0, 0, 0}, BACK = {-0.22, 80, 124, 0, 0, 0, 0}, UP = {M_PI / 2, 26, 34, 0, 0, 0, 0};
+    CjBossPose P = {0, 70, 116, 0, 0, 0, 0};
     double t, L;
     if (!b || !(b->tt < THRUST_END)) return P;
     t = b->tt;
