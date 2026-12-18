@@ -2,7 +2,9 @@
 #ifndef CJ_GAME_H
 #define CJ_GAME_H
 
+#include "explorer.h"
 #include "font.h"
+#include "fx.h"
 #include "input.h"
 #include "level.h"
 #include "world.h"
@@ -27,6 +29,9 @@ typedef struct {
     double state_t;
     char next_id[16];    /* where to go once the death or exit is over */
     int deaths;
+    CjVis vis;           /* his squash, stretch and blinking */
+    CjFx fx;             /* particles */
+    double scene_t;      /* time for the animated scenery */
     char message[64];    /* shown at the bottom for a moment (step 2: death causes, exits) */
     double message_t;
 } CjGame;

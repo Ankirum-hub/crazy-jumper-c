@@ -1,0 +1,4 @@
+# <name> <origin x> <origin y>: logical position of the image's top-left corner (images are 2x)
+glow -32 -32
+exit_post 12.5 11
+exit_board -16 -9

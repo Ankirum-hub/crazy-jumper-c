@@ -2,6 +2,9 @@
 #include <SDL.h>
 #include <SDL_image.h>
 #include <math.h>
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,18 +57,54 @@ void plat_image_size(int image, int *w, int *h) {
     *h = images[image].h;
 }
 
-void plat_draw_image(int image, const CjRect *src, const CjRect *dst, CjColor tint, int flags) {
+void plat_draw_image_ex(int image, const CjRect *src, const CjRect *dst, float angle, float cx, float cy,
+                        CjColor tint, int flags) {
     SDL_Rect s;
     SDL_FRect d;
+    SDL_FPoint c;
     SDL_Texture *t;
     if (image < 0 || image >= image_count || !(t = images[image].tex)) return;
     if (src) { s.x = (int)src->x; s.y = (int)src->y; s.w = (int)src->w; s.h = (int)src->h; }
     d.x = dst->x; d.y = dst->y; d.w = dst->w; d.h = dst->h;
+    c.x = cx; c.y = cy;
     SDL_SetTextureColorMod(t, tint >> 24, (tint >> 16) & 255, (tint >> 8) & 255);
     SDL_SetTextureAlphaMod(t, tint & 255);
-    SDL_RenderCopyExF(renderer, t, src ? &s : NULL, &d, 0, NULL,
+    SDL_SetTextureBlendMode(t, (flags & CJ_BLEND_ADD) ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND);
+    SDL_RenderCopyExF(renderer, t, src ? &s : NULL, &d, angle * (180.0 / M_PI), &c,
                       (SDL_RendererFlip)(((flags & CJ_FLIP_X) ? SDL_FLIP_HORIZONTAL : 0) |
                                          ((flags & CJ_FLIP_Y) ? SDL_FLIP_VERTICAL : 0)));
+}
+
+void plat_draw_image(int image, const CjRect *src, const CjRect *dst, CjColor tint, int flags) {
+    plat_draw_image_ex(image, src, dst, 0, 0, 0, tint, flags);
+}
+
+void plat_draw_triangles(int image, const CjVertex *v, int nv, const int *idx, int ni, int flags) {
+    static SDL_Vertex buf[4096];
+    SDL_Texture *t = NULL;
+    int i;
+    if (nv > 4096) nv = 4096;
+    for (i = 0; i < nv; i++) {
+        buf[i].position.x = v[i].x;
+        buf[i].position.y = v[i].y;
+        buf[i].color.r = v[i].color >> 24;
+        buf[i].color.g = (v[i].color >> 16) & 255;
+        buf[i].color.b = (v[i].color >> 8) & 255;
+        buf[i].color.a = v[i].color & 255;
+        buf[i].tex_coord.x = v[i].u;
+        buf[i].tex_coord.y = v[i].v;
+    }
+    if (image >= 0 && image < image_count) {
+        t = images[image].tex;
+        if (t) {
+            SDL_SetTextureColorMod(t, 255, 255, 255);
+            SDL_SetTextureAlphaMod(t, 255);
+            SDL_SetTextureBlendMode(t, (flags & CJ_BLEND_ADD) ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND);
+        }
+    }
+    SDL_SetRenderDrawBlendMode(renderer, (flags & CJ_BLEND_ADD) ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(renderer, t, buf, nv, idx, ni);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
 }
 
 void plat_fill_rect(const CjRect *r, CjColor c) {

@@ -5,6 +5,8 @@
 #include <string.h>
 
 #include "cj.h"
+#include "draw.h"
+#include "render.h"
 
 #define TOAST_TIME 2.6f
 #define DEATH_TIME 0.8    /* step 2: a pause, then the level starts again (death scenes come in step 4) */
@@ -39,6 +41,8 @@ int game_goto(CjGame *g, const char *level) {
     }
     memcpy(g->level_id, id, sizeof id);
     world_init(&g->world, &g->def);
+    vis_reset(&g->vis);
+    fx_clear(&g->fx);
     g->loaded = 1;
     g->state = CJ_GS_PLAY;
     g->state_t = 0;
@@ -69,6 +73,10 @@ static const char *death_text(CjDeath c) {
 static void on_exit(CjGame *g, const CjEvent *e) {
     const char *next = NULL;
     if (strcmp(e->kind, "next") == 0) {
+        static const CjColor SPARKS[] = {0xfff3b0ff, 0xffd23fff, 0xffffffff, 0x9fe8ffff};
+        CjParticle *r;
+        fx_sparks(&g->fx, e->x, e->y, 30, SPARKS, 4, 200, 0.8);
+        if ((r = fx_spawn(&g->fx, FX_RING, e->x, e->y)) != NULL) { r->size = 60; r->life = 0.5; r->color = 0xffe9a0ff; }
         next = g->def.next[0] ? g->def.next : game_next_level(g->level_id);
         if (!next) next = "L1"; /* after L10 comes the ending (step 4) */
     } else {
@@ -81,10 +89,54 @@ static void on_exit(CjGame *g, const CjEvent *e) {
     g->state_t = 0;
 }
 
+/* the explorer's springs, his dust, and the level's own sparks and bubbles (animatePlayer, ambient) */
+static void animate(CjGame *g, double dt) {
+    const CjWorld *w = &g->world;
+    const CjPlayer *p = &w->player;
+    CjVis *v = &g->vis;
+    int dir = p->vx > 0 ? 1 : p->vx < 0 ? -1 : 0, i, tx, ty;
+    vis_step(v, p->on_ground, p->vx, dt);
+    if (p->on_ground && dir && dir != v->last_dir && fabs(p->vx) > 60) fx_dust(&g->fx, p->x + p->w / 2, p->y + p->h, 4, 8, 0);
+    if (dir) v->last_dir = dir;
+    {   /* lava: bubbles and sparks from its surface, one random spot at a time */
+        int tops[CJ_ROWS * CJ_MAX_COLS], n = 0;
+        CjParticle *q;
+        for (ty = 0; ty < CJ_ROWS; ty++)
+            for (tx = 0; tx < w->cols; tx++)
+                if (w->grid[ty * w->cols + tx] == '!' && (ty == 0 || w->grid[(ty - 1) * w->cols + tx] != '!')) tops[n++] = ty * w->cols + tx;
+        if (n && cj_rand() < dt * 9) {
+            int k = tops[(int)(cj_rand() * n) % n];
+            if ((q = fx_spawn(&g->fx, FX_BUBBLE, (k % w->cols) * 16 + cj_rand() * 16, (k / w->cols) * 16 + 5)) != NULL) {
+                q->life = 0.5 + cj_rand() * 0.4; q->size = 2 + cj_rand() * 2.5;
+            }
+        }
+        if (n && cj_rand() < dt * 7) {
+            int k = tops[(int)(cj_rand() * n) % n];
+            if ((q = fx_spawn(&g->fx, FX_SPARK, (k % w->cols) * 16 + cj_rand() * 16, (k / w->cols) * 16 + 2)) != NULL) {
+                q->vx = (cj_rand() - 0.5) * 20; q->vy = -30 - cj_rand() * 50; q->drag = 0.5;
+                q->life = 1 + cj_rand(); q->size = 1 + cj_rand(); q->color = cj_rand() < 0.5 ? 0xffb347ff : 0xff6a2aff;
+            }
+        }
+    }
+    if (!w->alarm)
+        for (i = 0; i < w->nexits; i++) {
+            CjParticle *q;
+            if (cj_rand() < dt * 3 && (q = fx_spawn(&g->fx, FX_SPARK, w->exits[i].x + 4 + cj_rand() * 24, w->exits[i].y + 6 + cj_rand() * 18)) != NULL) {
+                q->vy = -14; q->life = 0.9; q->size = 0.9 + cj_rand(); q->color = 0xfff2b0ff;
+            }
+        }
+    if (strcmp(g->def.theme, "night") == 0 && cj_rand() < dt * 2) { /* fireflies */
+        CjParticle *q = fx_spawn(&g->fx, FX_SPARK, cj_rand() * 640, 200 + cj_rand() * 240);
+        if (q) { q->vx = (cj_rand() - 0.5) * 16; q->vy = (cj_rand() - 0.5) * 16; q->life = 2.2; q->size = 1.1; q->color = 0xd8ff8aff; }
+    }
+}
+
 static void step(CjGame *g, double dt) {
     uint32_t held = g->input.held, pressed = input_take(&g->input);
     g->time += dt;
     g->steps++;
+    g->scene_t += dt;
+    fx_update(&g->fx, dt);
     if (g->message_t > 0) g->message_t -= dt;
     if (!g->loaded) return;
 
@@ -107,6 +159,13 @@ static void step(CjGame *g, double dt) {
         world_step(&g->world, &in, dt, &ev);
         for (i = 0; i < ev.n; i++) {
             const CjEvent *e = &ev.ev[i];
+            const CjPlayer *p = &g->world.player;
+            if (e->type == CJ_EV_JUMP) { vis_jump(&g->vis); fx_dust(&g->fx, p->x + p->w / 2, p->y + p->h, 5, 10, 0); }
+            else if (e->type == CJ_EV_LAND) {
+                double k = fmin(1, e->v / PHYS_MAX_FALL);
+                vis_land(&g->vis, e->v);
+                if (k > 0.25) fx_dust(&g->fx, p->x + p->w / 2, p->y + p->h, 3 + (int)floor(9 * k + 0.5), 18, 0);
+            } else if (e->type == CJ_EV_BONK) { vis_bonk(&g->vis); fx_dust(&g->fx, p->x + p->w / 2, p->y, 3, 8, 0); }
             if (e->type == CJ_EV_DIE) {
                 g->state = CJ_GS_DYING;
                 g->state_t = 0;
@@ -116,6 +175,7 @@ static void step(CjGame *g, double dt) {
             }
             if (e->type == CJ_EV_EXIT) { on_exit(g, e); break; }
         }
+        if (g->world.has_player) animate(g, dt);
     } else {
         g->state_t += dt;
         if (g->state == CJ_GS_DYING && g->state_t >= DEATH_TIME) game_goto(g, g->level_id);
@@ -140,91 +200,9 @@ void game_frame(CjGame *g, const CjRawInput *raw, double dt) {
     }
 }
 
-/* ---------- drawing (placeholder shapes until the sprites of step 3) ---------- */
+/* ---------- drawing ---------- */
 
-typedef struct { const char *name; CjColor sky_top, sky_bottom, top, body, edge; } Theme;
-static const Theme THEMES[] = {
-    {"sky", 0x3d95ffff, 0xd4f0ffff, 0x76d64eff, 0xad6c3bff, 0x3a2214ff},
-    {"meadow", 0x55b3ffff, 0xeaf8ffff, 0x6fd14aff, 0xa8693aff, 0x382012ff},
-    {"sunset", 0x36276aff, 0xffd393ff, 0xa6c64aff, 0xcf9459ff, 0x4a2716ff},
-    {"night", 0x040a1dff, 0x1f3f73ff, 0x59b394ff, 0x5a6b91ff, 0x121a30ff},
-    {"castle", 0x241010ff, 0x3a1a18ff, 0xa47c6bff, 0x74443bff, 0x1d0b09ff},
-    {"choice", 0x1a0b1dff, 0x0c1026ff, 0x8a8a9aff, 0x4a4a5aff, 0x111118ff},
-    {"picnic", 0x9a6a3bff, 0x7a4f2aff, 0xb08a5aff, 0x6a4a2aff, 0x2c1a0dff},
-    {"grave", 0x0b0516ff, 0x74408fff, 0x8b63baff, 0x4a3f60ff, 0x140c1fff},
-    {"graveGreen", 0x030c06ff, 0x3d7a3dff, 0x6fbf4fff, 0x3e5244ff, 0x0b170fff},
-    {"hall", 0x3d2a2aff, 0x2a1c1cff, 0xc4283cff, 0xa39484ff, 0x2b201bff},
-};
-
-static const Theme *theme_of(const char *name) {
-    size_t i;
-    for (i = 0; i < sizeof THEMES / sizeof THEMES[0]; i++)
-        if (strcmp(THEMES[i].name, name) == 0) return &THEMES[i];
-    return &THEMES[0];
-}
-
-static void fill(double x, double y, double w, double h, CjColor c) {
-    CjRect r;
-    r.x = (float)x; r.y = (float)y; r.w = (float)w; r.h = (float)h;
-    plat_fill_rect(&r, c);
-}
-
-static CjColor mix(CjColor a, CjColor b, double t) {
-    int i;
-    CjColor out = 0;
-    for (i = 0; i < 4; i++) {
-        int ca = (a >> (24 - 8 * i)) & 255, cb = (b >> (24 - 8 * i)) & 255;
-        out |= (CjColor)(int)(ca + (cb - ca) * t + 0.5) << (24 - 8 * i);
-    }
-    return out;
-}
-
-static void draw_tiles(const CjGame *g, const Theme *th) {
-    const CjWorld *w = &g->world;
-    int tx, ty;
-    for (ty = 0; ty < CJ_ROWS; ty++) {
-        for (tx = 0; tx < w->cols; tx++) {
-            int c = w->grid[ty * w->cols + tx];
-            double x = tx * CJ_TILE, y = ty * CJ_TILE;
-            int open_above = ty == 0 || !CJ_SOLID[w->grid[(ty - 1) * w->cols + tx] & 127];
-            switch (c) {
-            case '!': fill(x, y, 16, 16, 0xff6a1aff); fill(x, y, 16, 4, 0xffd23fff); break;
-            case 'x': fill(x + 6, y, 4, 16, 0x9aa0b0ff); break;
-            case 'T': fill(x + 4, y, 8, 16, 0x7a5230ff); break;
-            case 'P': fill(x, y, 16, 16, th->body); fill(x, y, 16, 1, th->top); break;
-            case 'g': fill(x, y, 16, 16, 0x3fd06aff); break;
-            case 'R': fill(x, y, 16, 16, 0xb02a3aff); if (open_above) fill(x, y, 16, 4, 0xff6070ff); break;
-            case 'B': fill(x, y, 16, 16, 0x2a4ab0ff); if (open_above) fill(x, y, 16, 4, 0x70a0ffff); break;
-            case 'U': fill(x, y, 16, 16, 0x6b6f5aff); break;
-            case 'K': case 'b': case 'S': case '#': case 'k':
-                fill(x, y, 16, 16, th->body);
-                if (open_above) fill(x, y, 16, 5, th->top);
-                break;
-            default: break;
-            }
-        }
-    }
-}
-
-static void draw_exits(const CjGame *g) {
-    int i;
-    for (i = 0; i < g->world.nexits; i++) {
-        const CjExit *e = &g->world.exits[i];
-        fill(e->x + 4, e->y, 24, 32, 0x2a1a10ff);
-        fill(e->x + 7, e->y + 3, 18, 29, strcmp(e->kind, "next") == 0 ? 0xffd25aff : 0xd8404aff);
-    }
-}
-
-static void draw_player(const CjGame *g) {
-    const CjPlayer *p = &g->world.player;
-    double a = g->acc / CJ_DT, x = p->px + (p->x - p->px) * a, y = p->py + (p->y - p->py) * a;
-    double eye = p->facing > 0 ? x + p->w - 7 : x + 3;
-    if (g->state == CJ_GS_DYING) return;
-    fill(x, y, p->w, p->h, 0xe9b98aff);     /* body */
-    fill(x - 2, y - 2, p->w + 4, 8, 0xe8dcb0ff); /* sun helmet */
-    fill(x, y + 16, p->w, p->h - 16, 0x6b4a2aff); /* trousers */
-    fill(eye, y + 9, 3, 3, 0x1a1a1aff);
-}
+static void fill(double x, double y, double w, double h, CjColor c) { draw_rect(x, y, w, h, c); }
 
 static void draw_toast(CjGame *g) {
     /* as drawn by game.js: dark pill at the top, white bold text, fades in and out */
@@ -238,18 +216,19 @@ static void draw_toast(CjGame *g) {
 }
 
 void game_render(CjGame *g) {
-    const Theme *th = theme_of(g->loaded ? g->def.theme : "sky");
-    int i;
-    for (i = 0; i < 24; i++) fill(0, i * 20, CJ_W, 20, mix(th->sky_top, th->sky_bottom, i / 23.0));
+    plat_clear(0x000000ff);
     if (g->loaded) {
-        char buf[64];
-        draw_tiles(g, th);
-        draw_exits(g);
-        if (g->world.has_player) draw_player(g);
-        font_draw(&g->font_display, g->def.name, 10, 14, 15, CJ_ALIGN_LEFT, 0xffffffe0);
-        snprintf(buf, sizeof buf, "Deaths: %d", g->deaths);
-        font_draw(&g->font_text, buf, 630, 14, 12, CJ_ALIGN_RIGHT, 0xffffffc0);
-        if (g->state == CJ_GS_EXITING) fill(0, 0, CJ_W, CJ_H, CJ_RGBA(255, 255, 255, (int)(fmin(1, g->state_t / EXIT_TIME) * 200)));
+        CjScene sc;
+        memset(&sc, 0, sizeof sc);
+        sc.w = &g->world;
+        sc.id = g->level_id;
+        sc.t = g->scene_t;
+        sc.a = g->state == CJ_GS_PLAY ? fmin(1, g->acc / CJ_DT) : 1;
+        sc.vis = &g->vis;
+        sc.fx = &g->fx;
+        sc.draw_player = g->state != CJ_GS_DYING;
+        sc.player_scale = g->state == CJ_GS_EXITING ? fmax(0, 1 - g->state_t * 2.2) : 1;
+        render_level(&sc);
     }
     if (g->message_t > 0) {
         double a = fmin(1, g->message_t * 3);
