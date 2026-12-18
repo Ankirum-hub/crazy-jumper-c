@@ -195,6 +195,10 @@ static StepEv step_player(const CjWorld *w, CjPlayer *p, const CjPlayInput *inp,
     return ev;
 }
 
+void world_step_player(const CjWorld *w, CjPlayer *p, const CjPlayInput *inp, double dt) {
+    (void)step_player(w, p, inp, dt);
+}
+
 /* ---------- world ---------- */
 
 void world_init(CjWorld *w, const CjLevelDef *def) {

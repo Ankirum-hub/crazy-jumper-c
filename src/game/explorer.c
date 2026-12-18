@@ -58,7 +58,7 @@ void draw_explorer(double fx, double fy, const CjExplorerPose *o) {
         double s = sin(o->phase);
         la = s * 0.9; lb = -s * 0.9; aa = -s * 0.95; ab = s * 0.95; bob = -fabs(cos(o->phase)) * 1.3;
     } else bob = sin(o->t * 2.4) * 0.35;
-    if (o->pose == POSE_SHOCK || (o->pose == POSE_NONE && o->face == FACE_SHOCK)) { la = -0.35; lb = 0.35; aa = -2.05; ab = 2.05; bob = 0; } /* arms flung up */
+    if (o->pose == POSE_SHOCK) { la = -0.35; lb = 0.35; aa = -2.05; ab = 2.05; bob = 0; } /* arms flung up */
     else if (o->pose == POSE_FLAIL) { /* headless: arms groping about, legs walking (or dangling in a fall) */
         double s = o->on_ground ? sin(o->phase) : 0.3 * sin(o->t * 9);
         la = s * 0.75; lb = -s * 0.75; aa = -2.3 + sin(o->t * 13) * 0.6; ab = 2.1 + sin(o->t * 11 + 1) * 0.6; bob = o->on_ground ? -fabs(cos(o->phase)) : 0;
@@ -69,8 +69,11 @@ void draw_explorer(double fx, double fy, const CjExplorerPose *o) {
     } else if (o->pose == POSE_PANIC) { /* running about on fire: legs running, both arms up and flailing */
         double s = sin(o->phase), w = sin(o->t * 31);
         la = s * 0.95; lb = -s * 0.95; aa = -2.3 + w * 0.45; ab = 2.2 - w * 0.45; bob = -fabs(cos(o->phase)) * 1.4;
+    } else if (o->pose == POSE_HANG) { /* hanging from a ledge by the fingertips, legs kicking */
+        double k = sin(o->t * 15);
+        aa = -2.9; ab = o->one_hand ? 0.35 + 0.2 * sin(o->t * 9) : 2.95; la = 0.55 * k; lb = -0.55 * k; bob = 0;
     }
-    if (o->pose != POSE_NONE || o->face == FACE_SHOCK) tpose = 0;
+    if (o->pose != POSE_NONE) tpose = 0;
 
     if (!tpose) part(&r, spr("explorer", "arm"), -2.5, -15.5 + bob, ab);
     part(&r, spr("explorer", "leg"), -2.3, -7.2, lb);

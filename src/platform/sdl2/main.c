@@ -14,7 +14,8 @@
 #include "../../game/menu.h"
 #include "../platform.h"
 
-#define MAX_IMAGES 512
+#define MAX_IMAGES 2048
+#define LAYER_SCALE 2   /* texels per logical pixel in a layer, as the sprites */
 #define FPS_CAP 240
 
 static SDL_Window *window;
@@ -22,8 +23,29 @@ static SDL_Renderer *renderer;
 static SDL_GameController *pad;
 static char assets_dir[1024];
 
-static struct { char name[96]; SDL_Texture *tex; int w, h; } images[MAX_IMAGES];
+/* premul: a layer, whose colours are premultiplied by their opacity (drawing over a clear texture gives that) */
+static struct { char name[96]; SDL_Texture *tex; int w, h, premul; } images[MAX_IMAGES];
 static int image_count;
+static SDL_BlendMode bm_premul, bm_premul_add, bm_atop;
+static int layer_on;
+
+static void init_blend_modes(void) {
+    bm_premul = SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_BLENDOPERATION_ADD,
+                                           SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_BLENDOPERATION_ADD);
+    bm_premul_add = SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD,
+                                               SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD);
+    /* source-atop with premultiplied source colours: c * dst alpha + dst * (1 - a); the alpha stays */
+    bm_atop = SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_DST_ALPHA, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_BLENDOPERATION_ADD,
+                                         SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD);
+}
+
+/* the blend mode of an image drawn with flags; a renderer without custom modes falls back to plain blending */
+static void texture_blend(int image, int flags) {
+    SDL_Texture *t = images[image].tex;
+    SDL_BlendMode m = (flags & CJ_BLEND_ADD) ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND;
+    if (images[image].premul) m = (flags & CJ_BLEND_ADD) ? bm_premul_add : bm_premul;
+    if (SDL_SetTextureBlendMode(t, m) != 0) SDL_SetTextureBlendMode(t, (flags & CJ_BLEND_ADD) ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND);
+}
 
 /* ---- platform.h ---- */
 
@@ -72,9 +94,12 @@ void plat_draw_image_ex(int image, const CjRect *src, const CjRect *dst, float a
     if (src) { s.x = (int)src->x; s.y = (int)src->y; s.w = (int)src->w; s.h = (int)src->h; }
     d.x = dst->x + off_x; d.y = dst->y + off_y; d.w = dst->w; d.h = dst->h;
     c.x = cx; c.y = cy;
-    SDL_SetTextureColorMod(t, tint >> 24, (tint >> 16) & 255, (tint >> 8) & 255);
+    if (images[image].premul) { /* the opacity scales the colours too */
+        unsigned a = tint & 255;
+        SDL_SetTextureColorMod(t, (Uint8)((tint >> 24) * a / 255), (Uint8)(((tint >> 16) & 255) * a / 255), (Uint8)(((tint >> 8) & 255) * a / 255));
+    } else SDL_SetTextureColorMod(t, tint >> 24, (tint >> 16) & 255, (tint >> 8) & 255);
     SDL_SetTextureAlphaMod(t, tint & 255);
-    SDL_SetTextureBlendMode(t, (flags & CJ_BLEND_ADD) ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND);
+    texture_blend(image, flags);
     SDL_RenderCopyExF(renderer, t, src ? &s : NULL, &d, angle * (180.0 / M_PI), &c,
                       (SDL_RendererFlip)(((flags & CJ_FLIP_X) ? SDL_FLIP_HORIZONTAL : 0) |
                                          ((flags & CJ_FLIP_Y) ? SDL_FLIP_VERTICAL : 0)));
@@ -88,14 +113,16 @@ void plat_draw_triangles(int image, const CjVertex *v, int nv, const int *idx, i
     static SDL_Vertex buf[4096];
     SDL_Texture *t = NULL;
     int i;
+    int premul = (flags & CJ_BLEND_ATOP) || (image >= 0 && image < image_count && images[image].premul);
     if (nv > 4096) nv = 4096;
     for (i = 0; i < nv; i++) {
+        unsigned a = v[i].color & 255, k = premul ? a : 255;
         buf[i].position.x = v[i].x + off_x;
         buf[i].position.y = v[i].y + off_y;
-        buf[i].color.r = v[i].color >> 24;
-        buf[i].color.g = (v[i].color >> 16) & 255;
-        buf[i].color.b = (v[i].color >> 8) & 255;
-        buf[i].color.a = v[i].color & 255;
+        buf[i].color.r = (Uint8)((v[i].color >> 24) * k / 255);
+        buf[i].color.g = (Uint8)(((v[i].color >> 16) & 255) * k / 255);
+        buf[i].color.b = (Uint8)(((v[i].color >> 8) & 255) * k / 255);
+        buf[i].color.a = (Uint8)a;
         buf[i].tex_coord.x = v[i].u;
         buf[i].tex_coord.y = v[i].v;
     }
@@ -104,10 +131,12 @@ void plat_draw_triangles(int image, const CjVertex *v, int nv, const int *idx, i
         if (t) {
             SDL_SetTextureColorMod(t, 255, 255, 255);
             SDL_SetTextureAlphaMod(t, 255);
-            SDL_SetTextureBlendMode(t, (flags & CJ_BLEND_ADD) ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND);
+            texture_blend(image, flags);
         }
     }
-    SDL_SetRenderDrawBlendMode(renderer, (flags & CJ_BLEND_ADD) ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND);
+    if (flags & CJ_BLEND_ATOP) {
+        if (t || SDL_SetRenderDrawBlendMode(renderer, bm_atop) != 0) return; /* no custom modes: no tint */
+    } else SDL_SetRenderDrawBlendMode(renderer, (flags & CJ_BLEND_ADD) ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND);
     SDL_RenderGeometry(renderer, t, buf, nv, idx, ni);
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
 }
@@ -122,6 +151,50 @@ void plat_fill_rect(const CjRect *r, CjColor c) {
 void plat_clear(CjColor c) {
     set_color(c);
     SDL_RenderClear(renderer);
+}
+
+void plat_clip(const CjRect *r) {
+    SDL_Rect c;
+    if (!r) { SDL_RenderSetClipRect(renderer, NULL); return; }
+    c.x = (int)floorf(r->x + off_x); c.y = (int)floorf(r->y + off_y);
+    c.w = (int)ceilf(r->x + off_x + r->w) - c.x; c.h = (int)ceilf(r->y + off_y + r->h) - c.y;
+    if (c.w < 0) c.w = 0;
+    if (c.h < 0) c.h = 0;
+    SDL_RenderSetClipRect(renderer, &c);
+}
+
+int plat_layer(int w, int h) {
+    int i;
+    if (image_count >= MAX_IMAGES) return -1;
+    i = image_count;
+    images[i].tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, w * LAYER_SCALE, h * LAYER_SCALE);
+    if (!images[i].tex) { SDL_Log("layer: %s", SDL_GetError()); return -1; }
+    snprintf(images[i].name, sizeof images[i].name, "#layer%d", i);
+    images[i].w = w * LAYER_SCALE;
+    images[i].h = h * LAYER_SCALE;
+    images[i].premul = 1;
+    image_count++;
+    return i;
+}
+
+static float layer_off_x, layer_off_y;
+
+void plat_layer_begin(int layer) {
+    if (layer < 0 || layer >= image_count || !images[layer].premul || layer_on) return;
+    if (SDL_SetRenderTarget(renderer, images[layer].tex) != 0) return;
+    layer_on = 1;
+    layer_off_x = off_x; layer_off_y = off_y;
+    off_x = off_y = 0;
+    SDL_RenderSetScale(renderer, LAYER_SCALE, LAYER_SCALE);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
+    SDL_RenderClear(renderer);
+}
+
+void plat_layer_end(void) {
+    if (!layer_on) return;
+    layer_on = 0;
+    SDL_SetRenderTarget(renderer, NULL); /* back to the window, its logical size and scale */
+    off_x = layer_off_x; off_y = layer_off_y;
 }
 
 long plat_read_asset(const char *path, char **out) {
@@ -442,6 +515,7 @@ int main(int argc, char **argv) {
     if (!renderer) { SDL_Log("renderer: %s", SDL_GetError()); return 1; }
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     SDL_RenderSetLogicalSize(renderer, CJ_W, CJ_H); /* 4:3 with black bars, sprites keep their full resolution */
+    init_blend_modes();
 
     open_first_pad();
     if (!shot) open_audio(); /* the captures stay silent */

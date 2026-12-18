@@ -16,7 +16,9 @@
 typedef uint32_t CjColor;
 typedef struct { float x, y, w, h; } CjRect;
 
-enum { CJ_FLIP_X = 1, CJ_FLIP_Y = 2, CJ_BLEND_ADD = 4 };
+/* CJ_BLEND_ATOP (triangles, inside a layer): paints only over what the layer already holds and keeps its
+ * opacity (canvas "source-atop"), to tint a figure drawn there. */
+enum { CJ_FLIP_X = 1, CJ_FLIP_Y = 2, CJ_BLEND_ADD = 4, CJ_BLEND_ATOP = 8 };
 
 typedef struct { float x, y; CjColor color; float u, v; } CjVertex;
 
@@ -38,6 +40,15 @@ void plat_fill_rect(const CjRect *r, CjColor c);
 void plat_clear(CjColor c);
 /* Moves everything drawn after it by (x, y) logical pixels (the screen shake). */
 void plat_set_offset(float x, float y);
+/* Only draws inside r (logical pixels, moved by the offset like the rest); NULL: everywhere again. */
+void plat_clip(const CjRect *r);
+
+/* Offscreen layers (the web game's spriteCtx): an image of w x h logical pixels, at the sprites' resolution.
+ * Between plat_layer_begin (which clears it) and plat_layer_end everything is drawn into it, in its own
+ * logical pixels, with no offset. It is then drawn like any image, tint included. Returns a handle, or -1. */
+int  plat_layer(int w, int h);
+void plat_layer_begin(int layer);
+void plat_layer_end(void);
 
 /* Reads a whole file from the assets folder into a malloc'd, NUL-terminated
  * buffer. Returns its size, or -1. The caller frees *out with free(). */

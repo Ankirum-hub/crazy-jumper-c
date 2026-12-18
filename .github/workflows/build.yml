@@ -20,8 +20,6 @@ jobs:
             name: Linux
           - os: windows-latest
             name: Windows
-          - os: macos-latest
-            name: Mac
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write
@@ -66,7 +64,7 @@ jobs:
               cp build/Release/CrazyJumper.exe pkg/CrazyJumper/
               cp -r assets dist/README.txt pkg/CrazyJumper/
               (cd pkg && 7z a -tzip ../out/CrazyJumper-Windows.zip CrazyJumper > /dev/null) ;;
-            macOS)
+            macOS) # not built any more (Sacha, 18/12); kept to add it back
               codesign --force --deep -s - build/CrazyJumper.app
               cp dist/README.txt build/
               (cd build && ditto -c -k --keepParent CrazyJumper.app ../out/CrazyJumper-Mac.zip) ;;
@@ -86,7 +84,7 @@ jobs:
           tag="$prefix${SHA:0:7}"
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --prerelease --target "$SHA" \
             --title "Build: $BRANCH (${SHA:0:7})" \
-            --notes "Windows, Mac and Linux builds of $BRANCH. Each file appears when its build is done. See README.txt inside." || true
+            --notes "Windows and Linux builds of $BRANCH. Each file appears when its build is done. See README.txt inside." || true
           gh release upload "$tag" out/* --repo "$GITHUB_REPOSITORY" --clobber
           for old in $(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName'); do
             case "$old" in "$prefix"*) [ "$old" != "$tag" ] && gh release delete "$old" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true ;; esac

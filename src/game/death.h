@@ -1,0 +1,51 @@
+/* The special death scenes of world 1 (game.js: startMelt, startBurn, startSoul, startDrain, startPit and their
+ * update and draw functions). The world stands still meanwhile; the scene moves the explorer itself, then asks for
+ * the level again. Deaths without a scene of their own burst him into pieces (die() in game.c). */
+#ifndef CJ_DEATH_H
+#define CJ_DEATH_H
+
+#include "fx.h"
+#include "world.h"
+
+typedef enum { DX_NONE, DX_MELT, DX_BURN, DX_SOUL, DX_DRAIN, DX_PIT } CjDxKind;
+
+/* the hat: on his head, flying off, then floating (melt); falling onto the ash (burn) */
+typedef struct {
+    int state;                  /* 0 on the head, 1 flying, 2 landed */
+    double x, y, tx, vx, vy, g, rot, vr, float_y, sink, t0, squash, smoke;
+} CjDxHat;
+
+typedef struct CjDx {
+    CjDxKind kind;
+    double t, acc;
+    double x, y;                /* the middle of his feet */
+    int facing, side, done;
+    /* melt */
+    double vy, floor_y, surface, clip, sink, steam, drip;
+    int lava, blubs;
+    /* burn */
+    int dir, collapsed;
+    double phase, ember, smoke;
+    /* soul, drain: the ghost or bat (its index, -1: none) and where it was */
+    int who;
+    double w0x, w0y, fall_t;
+    int gulped, boned, groaned, fell, landed, slurps;
+    /* pit: the hole (x0..x1 under top), where he hangs */
+    double x0, x1, top, from_x, from_y, hx, hy, fall_v, fall_y;
+    int grabbed, slipped;
+    int has_hat;
+    CjDxHat hat;
+    int rumble;                 /* the player's vibration setting */
+    double flash, shake;        /* taken by the game */
+    CjColor flash_col;
+    double at_x, at_y;          /* where the iris closes on the way back */
+} CjDx;
+
+/* Starts the scene of e's death, if it has one (returns 1). */
+int  dx_start(CjDx *d, CjWorld *w, CjFx *fx, const CjEvent *e, int rumble);
+/* Returns 1 once, when the level should start again (closing the iris on at_x, at_y). */
+int  dx_update(CjDx *d, CjWorld *w, CjFx *fx, double dt);
+/* t: the scene's clock (game.t) */
+void dx_draw(const CjDx *d, const CjWorld *w, double t);
+
+#endif

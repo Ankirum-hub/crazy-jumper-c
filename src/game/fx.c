@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "draw.h"
+#include "sprite.h"
 
 static const CjFont *text_font;
 
@@ -59,6 +60,7 @@ void fx_update(CjFx *f, double dt) {
             p->y = p->floor;
             if (p->vy > 70) { p->vy = -p->vy * 0.33; p->vx *= 0.6; p->vr *= 0.55; } else p->vy = 0;
             p->vx *= f; p->vr *= f;
+            if (p->kind == FX_HAT) { double up = floor(p->rot / CJ_TAU + 0.5) * CJ_TAU; p->rot += (up - p->rot) * fmin(1, dt * 9); } /* settles on its brim */
         }
     }
 }
@@ -102,6 +104,12 @@ void fx_draw(const CjFx *f) {
             draw_poly(q, 4, col_alpha(p->color, fmin(1, a * 1.6)), 0);
             break;
         }
+        case FX_PART:
+            spr_draw_ex(spr("death", p->part), p->x, p->y, p->rot, p->flip < 0 ? -1 : 1, 1, col_alpha(0xffffffff, fmin(1, a * 6)), 0);
+            break;
+        case FX_HAT:
+            spr_draw_ex(spr("explorer", "hat_safari"), p->x, p->y, p->rot, p->flip < 0 ? -1 : 1, 1, col_alpha(0xffffffff, fmin(1, a * 3)), 0);
+            break;
         case FX_TEXT:
             if (text_font) { /* outlinedText: a 4 px dark outline */
                 double al = fmin(1, a * 2);

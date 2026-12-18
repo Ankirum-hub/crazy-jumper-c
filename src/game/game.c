@@ -69,6 +69,7 @@ int game_goto(CjGame *g, const char *level) {
     g->count = 0; g->alarm_eek = g->alarm_suited = g->bunker_shut = 0;
     sfx_stop_alarm();
     memset(&g->fin, 0, sizeof g->fin);
+    memset(&g->dx, 0, sizeof g->dx);
     g->state = CJ_GS_PLAY;
     g->state_t = 0;
     g->next_id[0] = 0;
@@ -117,6 +118,12 @@ static void text_part(CjGame *g, const char *text, double x, double y, double vy
     q->vy = vy; q->drag = 3; q->life = life; q->size = size; q->color = col;
 }
 
+/* the flash and shake a death scene asks for */
+static void take_dx(CjGame *g) {
+    if (g->dx.flash > 0) { g->flash = fmax(g->flash, g->dx.flash); g->flash_col = g->dx.flash_col; g->dx.flash = 0; }
+    if (g->dx.shake > 0) { g->shake = fmax(g->shake, g->dx.shake); g->dx.shake = 0; }
+}
+
 /* the explorer bursts into pieces (die() in game.js); a death by the boss sends him back to level 9 */
 static void die(CjGame *g, const CjEvent *e) {
     static const CjColor PIECES[] = {0xe6c27cff, 0xf7c79dff, 0xe8483aff, 0x6e4627ff, 0xfbf3dcff, 0x995a2dff};
@@ -130,6 +137,8 @@ static void die(CjGame *g, const CjEvent *e) {
     g->save.deaths++;
     game_persist(g);
     sfx_stop_alarm();
+    snprintf(g->next_id, sizeof g->next_id, "%s", e && e->cause == CJ_DIE_BOSS ? "L9" : g->level_id);
+    if (dx_start(&g->dx, &g->world, &g->fx, e, g->save.rumble)) { take_dx(g); return; } /* a scene of its own */
     sfx_play("die");
     if (g->save.rumble) plat_rumble(0.9f, 0.7f, 320);
     for (i = 0; i < 26; i++) {
@@ -142,7 +151,6 @@ static void die(CjGame *g, const CjEvent *e) {
     if ((q = fx_spawn(&g->fx, FX_RING, cx, cy)) != NULL) { q->size = 46; q->life = 0.45; q->color = 0xffffffff; }
     g->flash = 0.7; g->flash_col = 0xff3c28ff; g->shake = 7;
     p->dead = 1;
-    snprintf(g->next_id, sizeof g->next_id, "%s", e && e->cause == CJ_DIE_BOSS ? "L9" : g->level_id);
 }
 
 /* level 2: the red lever. The siren wails for 10 s while he can still run about; a bunker rises over the exit */
@@ -357,7 +365,11 @@ static void step(CjGame *g, double dt) {
         if (g->world.has_player) animate(g, dt);
     } else {
         g->state_t += dt;
-        if (g->state == CJ_GS_DYING && g->state_t >= DEATH_TIME && !g->iris.phase) { /* the world stands still meanwhile */
+        if (g->state == CJ_GS_DYING && g->dx.kind != DX_NONE) { /* the scene, then the level again */
+            dx_update(&g->dx, &g->world, &g->fx, dt);
+            take_dx(g);
+            if (g->dx.done && !g->iris.phase) game_go(g, g->level_id, 1, 1, g->dx.at_x, g->dx.at_y);
+        } else if (g->state == CJ_GS_DYING && g->state_t >= DEATH_TIME && !g->iris.phase) { /* the world stands still meanwhile */
             const CjPlayer *p = &g->world.player;
             game_go(g, g->next_id, strcmp(g->next_id, g->level_id) == 0, 1, p->x + p->w / 2, p->y + p->h / 2);
         } else if (g->state == CJ_GS_ENDING) {
@@ -461,6 +473,11 @@ void game_render(CjGame *g) {
         sc.draw_player = g->state != CJ_GS_DYING;
         sc.player_scale = g->state == CJ_GS_EXITING ? fmax(0, 1 - g->state_t * 2.2) : 1;
         sc.fin = &g->fin;
+        if (g->state == CJ_GS_DYING && g->dx.kind != DX_NONE) {
+            sc.dx = &g->dx;
+            if (g->dx.kind == DX_SOUL) sc.fx_ghost = g->dx.who + 1;
+            if (g->dx.kind == DX_DRAIN) sc.fx_bat = g->dx.who + 1;
+        }
         sc.ox = (cj_rand() * 2 - 1) * g->shake;
         sc.oy = (cj_rand() * 2 - 1) * g->shake;
         render_level(&sc);

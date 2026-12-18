@@ -2,6 +2,7 @@
 #ifndef CJ_GAME_H
 #define CJ_GAME_H
 
+#include "death.h"
 #include "explorer.h"
 #include "finale.h"
 #include "font.h"
@@ -59,6 +60,7 @@ typedef struct {
     int count;           /* level 2: seconds left on the countdown, as last shown */
     int alarm_eek, alarm_suited, bunker_shut;
     CjFinale fin;        /* level 10: the valve's finale and the rescue */
+    CjDx dx;             /* a special death scene (melt, burn, soul, drain, pit) */
 
     CjSave save;
     CjScreen screen;

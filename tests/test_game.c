@@ -128,6 +128,38 @@ int main(void) {
         CHECK(g.save.deaths == d0 + 3 && strcmp(g.level_id, "L2") == 0 && !g.world.alarm);
     }
 
+    /* world 1's special deaths: each scene plays out (its sound, the explorer gone), then the level again */
+    {
+        static const struct { const char *id; double x, y; CjDxKind kind; double end; const char *sound; } S[] = {
+            {"L3", 70, 400, DX_MELT, 2.85, "melt"},      /* into the lava */
+            {"L9", 586, 432, DX_BURN, 2.95, "burn"},     /* the fireball */
+            {"L3", 512, 344, DX_SOUL, 3.45, "soul"},     /* a ghost */
+            {"L9", 312, 432, DX_DRAIN, 3.35, "screech"}, /* the bat (woken by hand) */
+            {"L8", 330, 432, DX_PIT, 2.1, NULL},         /* a floor trap gives way */
+        };
+        int k;
+        for (k = 0; k < 5; k++) {
+            double t = 0;
+            game_goto(&g, S[k].id);
+            g.world.player.x = g.world.player.px = S[k].x;
+            g.world.player.y = g.world.player.py = S[k].y;
+            g.world.player.grace = 0;
+            if (S[k].kind == DX_DRAIN) { g.world.nbullets = 0; g.world.bats[0].state = CJ_BAT_DIVE; g.world.bats[0].x = S[k].x + 6; g.world.bats[0].y = S[k].y + 10; }
+            if (S[k].kind == DX_BURN) g.world.bullets[0].x = S[k].x + 6, g.world.bullets[0].y = S[k].y + 16;
+            while (g.state != CJ_GS_DYING && t < 5) { run(0.05); t += 0.05; }
+            CHECK(g.state == CJ_GS_DYING && g.dx.kind == S[k].kind && g.world.player.dead);
+            if (S[k].sound) {
+                int j, heard = 0;
+                for (j = 0; j < 16; j++) heard |= strcmp(plat_null_sounds[j], S[k].sound) == 0;
+                CHECK(heard);
+            }
+            run(S[k].end - 0.3);
+            CHECK(g.state == CJ_GS_DYING && strcmp(g.level_id, S[k].id) == 0); /* still playing out, not the quick burst */
+            run(1.2);
+            CHECK(g.state == CJ_GS_PLAY && g.dx.kind == DX_NONE && !g.world.player.dead);
+        }
+    }
+
     /* level 10's valve: the finale, the princess runs to him, the rescue, the ending's messages, the end screen */
     game_goto(&g, "L10");
     g.world.player.x = g.world.player.px = 584;

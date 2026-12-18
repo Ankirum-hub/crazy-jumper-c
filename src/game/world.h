@@ -171,5 +171,7 @@ double laugh_mouth(double t);
 int  tile_code(const CjWorld *w, int tx, int ty);
 int  solid_at(const CjWorld *w, int tx, int ty);
 int  grounded(const CjWorld *w, const CjPlayer *p);
+/* one physics step of the explorer alone (the death scenes: he still comes down, or runs about on fire) */
+void world_step_player(const CjWorld *w, CjPlayer *p, const CjPlayInput *inp, double dt);
 
 #endif
