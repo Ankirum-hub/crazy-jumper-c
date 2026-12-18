@@ -1,0 +1,275 @@
+/* SDL2 platform layer: Windows, macOS and Linux. */
+#include <SDL.h>
+#include <SDL_image.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "../../game/cj.h"
+#include "../../game/game.h"
+#include "../platform.h"
+
+#define MAX_IMAGES 512
+#define FPS_CAP 240
+
+static SDL_Window *window;
+static SDL_Renderer *renderer;
+static SDL_GameController *pad;
+static char assets_dir[1024];
+
+static struct { char name[96]; SDL_Texture *tex; int w, h; } images[MAX_IMAGES];
+static int image_count;
+
+/* ---- platform.h ---- */
+
+static void set_color(CjColor c) {
+    SDL_SetRenderDrawColor(renderer, c >> 24, (c >> 16) & 255, (c >> 8) & 255, c & 255);
+}
+
+int plat_image(const char *name) {
+    char path[1200];
+    SDL_Surface *s;
+    int i;
+    for (i = 0; i < image_count; i++)
+        if (strcmp(images[i].name, name) == 0) return images[i].tex ? i : -1;
+    if (image_count >= MAX_IMAGES) return -1;
+    i = image_count++;
+    snprintf(images[i].name, sizeof images[i].name, "%s", name);
+    snprintf(path, sizeof path, "%s%s.png", assets_dir, name);
+    s = IMG_Load(path);
+    if (!s) { SDL_Log("image %s: %s", path, IMG_GetError()); return -1; }
+    images[i].tex = SDL_CreateTextureFromSurface(renderer, s);
+    images[i].w = s->w;
+    images[i].h = s->h;
+    SDL_FreeSurface(s);
+    if (images[i].tex) SDL_SetTextureBlendMode(images[i].tex, SDL_BLENDMODE_BLEND);
+    return images[i].tex ? i : -1;
+}
+
+void plat_image_size(int image, int *w, int *h) {
+    *w = *h = 0;
+    if (image < 0 || image >= image_count) return;
+    *w = images[image].w;
+    *h = images[image].h;
+}
+
+void plat_draw_image(int image, const CjRect *src, const CjRect *dst, CjColor tint, int flags) {
+    SDL_Rect s;
+    SDL_FRect d;
+    SDL_Texture *t;
+    if (image < 0 || image >= image_count || !(t = images[image].tex)) return;
+    if (src) { s.x = (int)src->x; s.y = (int)src->y; s.w = (int)src->w; s.h = (int)src->h; }
+    d.x = dst->x; d.y = dst->y; d.w = dst->w; d.h = dst->h;
+    SDL_SetTextureColorMod(t, tint >> 24, (tint >> 16) & 255, (tint >> 8) & 255);
+    SDL_SetTextureAlphaMod(t, tint & 255);
+    SDL_RenderCopyExF(renderer, t, src ? &s : NULL, &d, 0, NULL,
+                      (SDL_RendererFlip)(((flags & CJ_FLIP_X) ? SDL_FLIP_HORIZONTAL : 0) |
+                                         ((flags & CJ_FLIP_Y) ? SDL_FLIP_VERTICAL : 0)));
+}
+
+void plat_fill_rect(const CjRect *r, CjColor c) {
+    SDL_FRect f;
+    f.x = r->x; f.y = r->y; f.w = r->w; f.h = r->h;
+    set_color(c);
+    SDL_RenderFillRectF(renderer, &f);
+}
+
+void plat_clear(CjColor c) {
+    set_color(c);
+    SDL_RenderClear(renderer);
+}
+
+long plat_read_asset(const char *path, char **out) {
+    char full[1200];
+    size_t n = 0;
+    snprintf(full, sizeof full, "%s%s", assets_dir, path);
+    *out = (char *)SDL_LoadFile(full, &n);
+    if (!*out) return -1;
+    {   /* hand back a malloc'd copy so the game frees it with free() */
+        char *copy = (char *)malloc(n + 1);
+        if (!copy) { SDL_free(*out); *out = NULL; return -1; }
+        memcpy(copy, *out, n);
+        copy[n] = 0;
+        SDL_free(*out);
+        *out = copy;
+    }
+    return (long)n;
+}
+
+/* ---- setup ---- */
+
+static int dir_has_assets(const char *dir) {
+    char p[1200];
+    SDL_RWops *f;
+    snprintf(p, sizeof p, "%sfonts/text.fnt", dir);
+    f = SDL_RWFromFile(p, "rb");
+    if (f) SDL_RWclose(f);
+    return f != NULL;
+}
+
+static void find_assets(void) {
+    char *base = SDL_GetBasePath(); /* next to the exe, or Contents/Resources/ in a Mac .app */
+    if (base) {
+        snprintf(assets_dir, sizeof assets_dir, "%sassets/", base);
+        SDL_free(base);
+        if (dir_has_assets(assets_dir)) return;
+    }
+#ifdef CJ_SOURCE_ASSETS
+    snprintf(assets_dir, sizeof assets_dir, "%s/", CJ_SOURCE_ASSETS); /* running from the build folder */
+    if (dir_has_assets(assets_dir)) return;
+#endif
+    snprintf(assets_dir, sizeof assets_dir, "assets/");
+}
+
+static void open_first_pad(void) {
+    int i;
+    if (pad) return;
+    for (i = 0; i < SDL_NumJoysticks(); i++)
+        if (SDL_IsGameController(i) && (pad = SDL_GameControllerOpen(i)) != NULL) return;
+}
+
+static uint32_t read_keys(void) {
+    const Uint8 *k = SDL_GetKeyboardState(NULL);
+    uint32_t m = 0;
+    if (k[SDL_SCANCODE_LEFT] || k[SDL_SCANCODE_A]) m |= CJ_K_LEFT;
+    if (k[SDL_SCANCODE_RIGHT] || k[SDL_SCANCODE_D]) m |= CJ_K_RIGHT;
+    if (k[SDL_SCANCODE_UP] || k[SDL_SCANCODE_W]) m |= CJ_K_UP;
+    if (k[SDL_SCANCODE_DOWN] || k[SDL_SCANCODE_S]) m |= CJ_K_DOWN;
+    if (k[SDL_SCANCODE_SPACE]) m |= CJ_K_SPACE;
+    if (k[SDL_SCANCODE_RETURN] || k[SDL_SCANCODE_KP_ENTER]) m |= CJ_K_ENTER;
+    if (k[SDL_SCANCODE_ESCAPE]) m |= CJ_K_ESC;
+    if (k[SDL_SCANCODE_P]) m |= CJ_K_P;
+    if (k[SDL_SCANCODE_R]) m |= CJ_K_R;
+    if (k[SDL_SCANCODE_H]) m |= CJ_K_H;
+    if (k[SDL_SCANCODE_O]) m |= CJ_K_O;
+    if (k[SDL_SCANCODE_M]) m |= CJ_K_M;
+    return m;
+}
+
+static void read_pad(CjRawInput *r) {
+    static const struct { SDL_GameControllerButton b; uint32_t bit; } MAP[] = {
+        {SDL_CONTROLLER_BUTTON_A, CJ_P_SOUTH}, {SDL_CONTROLLER_BUTTON_B, CJ_P_EAST},
+        {SDL_CONTROLLER_BUTTON_X, CJ_P_WEST}, {SDL_CONTROLLER_BUTTON_Y, CJ_P_NORTH},
+        {SDL_CONTROLLER_BUTTON_START, CJ_P_START}, {SDL_CONTROLLER_BUTTON_BACK, CJ_P_BACK},
+        {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, CJ_P_LB}, {SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, CJ_P_RB},
+        {SDL_CONTROLLER_BUTTON_DPAD_LEFT, CJ_P_DLEFT}, {SDL_CONTROLLER_BUTTON_DPAD_RIGHT, CJ_P_DRIGHT},
+        {SDL_CONTROLLER_BUTTON_DPAD_UP, CJ_P_DUP}, {SDL_CONTROLLER_BUTTON_DPAD_DOWN, CJ_P_DDOWN},
+    };
+    size_t i;
+    r->pad = 0;
+    r->lx = r->ly = 0;
+    r->pad_connected = pad != NULL;
+    if (!pad) return;
+    for (i = 0; i < sizeof MAP / sizeof MAP[0]; i++)
+        if (SDL_GameControllerGetButton(pad, MAP[i].b)) r->pad |= MAP[i].bit;
+    r->lx = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
+    r->ly = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
+}
+
+static void toggle_fullscreen(void) {
+    Uint32 f = SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP;
+    SDL_SetWindowFullscreen(window, f ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+}
+
+int main(int argc, char **argv) {
+    static CjGame game;
+    SDL_DisplayMode dm;
+    int scale = 1, shot_frames = 0;
+    const char *shot = NULL;
+    Uint64 last, freq;
+    int i;
+
+    for (i = 1; i + 1 < argc; i++)   /* --screenshot <file.bmp>: save one frame and quit (tests) */
+        if (strcmp(argv[i], "--screenshot") == 0) shot = argv[i + 1];
+
+    /* controller buttons by position: the bottom face button is always "A" */
+    SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_EVENTS) != 0) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Crazy Jumper", SDL_GetError(), NULL);
+        return 1;
+    }
+    IMG_Init(IMG_INIT_PNG);
+    find_assets();
+
+    if (SDL_GetDesktopDisplayMode(0, &dm) == 0)
+        while ((scale + 1) * CJ_W <= dm.w * 0.9 && (scale + 1) * CJ_H <= dm.h * 0.85) scale++;
+    window = SDL_CreateWindow("Crazy Jumper", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                              CJ_W * scale, CJ_H * scale, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+    if (!window) { SDL_Log("window: %s", SDL_GetError()); return 1; }
+    renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (!renderer) renderer = SDL_CreateRenderer(window, -1, 0);
+    if (!renderer) { SDL_Log("renderer: %s", SDL_GetError()); return 1; }
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_RenderSetLogicalSize(renderer, CJ_W, CJ_H); /* 4:3 with black bars, sprites keep their full resolution */
+
+    open_first_pad();
+    game_init(&game);
+
+    freq = SDL_GetPerformanceFrequency();
+    last = SDL_GetPerformanceCounter();
+    while (!game.quit) {
+        SDL_Event e;
+        CjRawInput raw;
+        Uint64 now;
+        double dt;
+        memset(&raw, 0, sizeof raw);
+        while (SDL_PollEvent(&e)) {
+            switch (e.type) {
+            case SDL_QUIT: game.quit = 1; break;
+            case SDL_KEYDOWN:
+                if (!e.key.repeat && (e.key.keysym.sym == SDLK_F11 ||
+                    (e.key.keysym.sym == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT))))
+                    toggle_fullscreen();
+                break;
+            case SDL_MOUSEMOTION:
+                raw.mouse_moved += sqrtf((float)(e.motion.xrel * e.motion.xrel + e.motion.yrel * e.motion.yrel));
+                break;
+            case SDL_CONTROLLERDEVICEADDED: open_first_pad(); break;
+            case SDL_CONTROLLERDEVICEREMOVED:
+                if (pad && !SDL_GameControllerGetAttached(pad)) {
+                    SDL_GameControllerClose(pad);
+                    pad = NULL;
+                    open_first_pad();
+                }
+                break;
+            default: break;
+            }
+        }
+        raw.keys = read_keys();
+        read_pad(&raw);
+
+        now = SDL_GetPerformanceCounter();
+        dt = (double)(now - last) / (double)freq;
+        if (dt < 1.0 / FPS_CAP) {   /* no vsync (or a 300 Hz+ screen): keep to the FPS cap */
+            SDL_Delay((Uint32)((1.0 / FPS_CAP - dt) * 1000));
+            now = SDL_GetPerformanceCounter();
+            dt = (double)(now - last) / (double)freq;
+        }
+        last = now;
+
+        game_frame(&game, &raw, dt);
+        SDL_ShowCursor(input_cursor_visible(&game.input) ? SDL_ENABLE : SDL_DISABLE);
+        game_render(&game);
+
+        if (shot && ++shot_frames == 3) {
+            int w, h;
+            SDL_Surface *s;
+            SDL_GetRendererOutputSize(renderer, &w, &h);
+            s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+            SDL_RenderReadPixels(renderer, NULL, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch);
+            SDL_SaveBMP(s, shot);
+            SDL_FreeSurface(s);
+            game.quit = 1;
+        }
+        SDL_RenderPresent(renderer);
+    }
+
+    if (pad) SDL_GameControllerClose(pad);
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+    IMG_Quit();
+    SDL_Quit();
+    return 0;
+}
