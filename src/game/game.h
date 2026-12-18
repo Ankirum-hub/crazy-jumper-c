@@ -32,8 +32,13 @@ typedef struct {
     CjVis vis;           /* his squash, stretch and blinking */
     CjFx fx;             /* particles */
     double scene_t;      /* time for the animated scenery */
-    char message[64];    /* shown at the bottom for a moment (step 2: death causes, exits) */
+    char message[64];    /* shown in the middle for a moment (exits to the cemeteries) */
     double message_t;
+    double shake;        /* screen shake, px */
+    double flash;        /* coloured flash over the screen (0..1) */
+    CjColor flash_col;
+    int count;           /* level 2: seconds left on the countdown, as last shown */
+    int alarm_eek, alarm_suited, bunker_shut;
 } CjGame;
 
 /* start: first level id (NULL: L1) */

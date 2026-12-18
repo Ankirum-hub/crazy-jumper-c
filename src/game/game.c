@@ -7,9 +7,10 @@
 #include "cj.h"
 #include "draw.h"
 #include "render.h"
+#include "sprite.h"
 
 #define TOAST_TIME 2.6f
-#define DEATH_TIME 0.8    /* step 2: a pause, then the level starts again (death scenes come in step 4) */
+#define DEATH_TIME 0.85   /* die() in game.js: the burst, then the level again (the special death scenes: step 4b) */
 #define EXIT_TIME 0.55    /* as onExit in game.js */
 
 static const char *LEVEL_ORDER[] = {"L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10"};
@@ -43,6 +44,7 @@ int game_goto(CjGame *g, const char *level) {
     world_init(&g->world, &g->def);
     vis_reset(&g->vis);
     fx_clear(&g->fx);
+    g->count = 0; g->alarm_eek = g->alarm_suited = g->bunker_shut = 0;
     g->loaded = 1;
     g->state = CJ_GS_PLAY;
     g->state_t = 0;
@@ -55,19 +57,93 @@ void game_init(CjGame *g, const char *start) {
     input_init(&g->input);
     font_load(&g->font_display, "display");
     font_load(&g->font_text, "text");
+    fx_set_font(&g->font_display);
     game_goto(g, start && *start ? start : "L1");
 }
 
-static const char *death_text(CjDeath c) {
-    switch (c) {
-    case CJ_DIE_FALL: return "Fell";
-    case CJ_DIE_LAVA: return "Melted in the lava";
-    case CJ_DIE_SPEAR: return "Speared";
-    case CJ_DIE_PIT: return "The floor gave way";
-    case CJ_DIE_STAKES: return "Impaled by stakes";
-    case CJ_DIE_SPIKE: return "Impaled on the stake";
-    default: return "Dead";
+static void text_part(CjGame *g, const char *text, double x, double y, double vy, double life, double size, CjColor col) {
+    CjParticle *q = fx_spawn(&g->fx, FX_TEXT, x, y);
+    if (!q) return;
+    snprintf(q->text, sizeof q->text, "%s", text);
+    q->vy = vy; q->drag = 3; q->life = life; q->size = size; q->color = col;
+}
+
+/* the explorer bursts into pieces (die() in game.js); a death by the boss sends him back to level 9 */
+static void die(CjGame *g, const CjEvent *e) {
+    static const CjColor PIECES[] = {0xe6c27cff, 0xf7c79dff, 0xe8483aff, 0x6e4627ff, 0xfbf3dcff, 0x995a2dff};
+    static const CjColor HOT[] = {0xffb347ff, 0xff6a2aff, 0xffe08aff}, WHITE[] = {0xffffffff, 0xffe08aff, 0xff8a8aff};
+    CjPlayer *p = &g->world.player;
+    double cx = p->x + p->w / 2, cy = p->y + p->h / 2;
+    CjParticle *q;
+    int i;
+    g->state = CJ_GS_DYING;
+    g->state_t = 0;
+    g->deaths++;
+    for (i = 0; i < 26; i++) {
+        double a = cj_rand() * CJ_TAU, v = 80 + cj_rand() * 230;
+        if (!(q = fx_spawn(&g->fx, FX_PIECE, cx, cy))) break;
+        q->vx = cos(a) * v; q->vy = sin(a) * v - 120; q->g = 700; q->drag = 1; q->vr = (cj_rand() - 0.5) * 20;
+        q->life = 0.8 + cj_rand() * 0.5; q->size = 3 + cj_rand() * 3.5; q->color = PIECES[i % 6];
     }
+    fx_sparks(&g->fx, cx, cy, 16, e && e->cause == CJ_DIE_TILE ? HOT : WHITE, 3, 220, 0.6);
+    if ((q = fx_spawn(&g->fx, FX_RING, cx, cy)) != NULL) { q->size = 46; q->life = 0.45; q->color = 0xffffffff; }
+    g->flash = 0.7; g->flash_col = 0xff3c28ff; g->shake = 7;
+    p->dead = 1;
+    snprintf(g->next_id, sizeof g->next_id, "%s", e && e->cause == CJ_DIE_BOSS ? "L9" : g->level_id);
+}
+
+/* level 2: the red lever. The siren wails for 10 s while he can still run about; a bunker rises over the exit */
+static void start_countdown(CjGame *g, const CjEvent *e) {
+    static const CjColor RED[] = {0xff6a5aff, 0xffffffff};
+    const CjPlayer *p = &g->world.player;
+    fx_sparks(&g->fx, e->x, e->y - 20, 12, RED, 2, 160, 0.4);
+    text_part(g, "!", p->x + p->w / 2 + 2, p->y - 12, -50, 0.8, 26, 0xff3b3bff);
+    g->count = (int)ceil(ALARM_TIME);
+}
+
+/* the ghost goes "!" and gets into its hazmat suit; the bunker comes up out of the ground */
+static void alarm_tick(CjGame *g, double dt) {
+    CjWorld *w = &g->world;
+    double t = w->alarm_t;
+    int i, n;
+    if (!g->alarm_eek && t >= 0.15) {
+        g->alarm_eek = 1;
+        for (i = 0; i < w->nghosts; i++) text_part(g, "!", w->ghosts[i].x + 17, w->ghosts[i].y - 6, -45, 0.7, 20, 0xff3b3bff);
+    }
+    if (!g->alarm_suited && t >= 0.7) {
+        g->alarm_suited = 1;
+        for (i = 0; i < w->nghosts; i++) {
+            CjParticle *q;
+            fx_dust(&g->fx, w->ghosts[i].x + 16, w->ghosts[i].y + 17, 12, 20, 0xffffffff);
+            if ((q = fx_spawn(&g->fx, FX_RING, w->ghosts[i].x + 16, w->ghosts[i].y + 17)) != NULL) { q->size = 30; q->life = 0.35; q->color = 0xffe14aff; }
+        }
+    }
+    n = (int)ceil(ALARM_TIME - t);
+    if (n != g->count) g->count = n;
+    if (w->has_bunker && t < 0.5 && cj_rand() < dt * 40) {
+        CjParticle *q = fx_spawn(&g->fx, FX_DUST, w->bunker_x - 6 + cj_rand() * 38, w->bunker_y + 31);
+        if (q) { q->vx = (cj_rand() - 0.5) * 60; q->vy = -10 - cj_rand() * 25; q->drag = 3; q->life = 0.5; q->size = 2.5 + cj_rand() * 2; q->color = 0xe6dccdff; }
+    }
+    if (w->has_bunker && !g->bunker_shut && t >= 0.5) {
+        g->bunker_shut = 1;
+        g->shake = fmax(g->shake, 2);
+        fx_dust(&g->fx, w->bunker_x + 13, w->bunker_y + 31, 10, 40, 0xe6dccdff);
+    }
+}
+
+/* level 10's opening: the boss thrusts his fork straight up */
+static void on_thrust(CjGame *g, const CjEvent *e) {
+    static const CjColor COLS[] = {0xffffffff, 0xfff2b0ff, 0xffd23fff};
+    CjParticle *q;
+    int i;
+    g->shake = fmax(g->shake, 6);
+    fx_sparks(&g->fx, e->x, e->y, 18, COLS, 3, 260, 0.45);
+    if ((q = fx_spawn(&g->fx, FX_RING, e->x, e->y)) != NULL) { q->size = 56; q->life = 0.4; q->color = 0xffffffff; }
+    for (i = 0; i < 5; i++) {
+        if (!(q = fx_spawn(&g->fx, FX_DUST, e->x + (cj_rand() - 0.5) * 30, e->y + 6))) break;
+        q->vx = (cj_rand() - 0.5) * 60; q->vy = -20 - cj_rand() * 30; q->drag = 3; q->life = 0.5; q->size = 2.5 + cj_rand() * 2;
+    }
+    fx_dust(&g->fx, e->fx, e->fy, 14, 120, 0xf0d7beff);
 }
 
 static void on_exit(CjGame *g, const CjEvent *e) {
@@ -138,6 +214,9 @@ static void step(CjGame *g, double dt) {
     g->scene_t += dt;
     fx_update(&g->fx, dt);
     if (g->message_t > 0) g->message_t -= dt;
+    g->shake *= exp(-dt * 9);
+    if (g->shake < 0.05) g->shake = 0;
+    g->flash = fmax(0, g->flash - dt * 2.2);
     if (!g->loaded) return;
 
     if (pressed & CJ_A_RESTART) { game_goto(g, g->level_id); return; }
@@ -166,19 +245,22 @@ static void step(CjGame *g, double dt) {
                 vis_land(&g->vis, e->v);
                 if (k > 0.25) fx_dust(&g->fx, p->x + p->w / 2, p->y + p->h, 3 + (int)floor(9 * k + 0.5), 18, 0);
             } else if (e->type == CJ_EV_BONK) { vis_bonk(&g->vis); fx_dust(&g->fx, p->x + p->w / 2, p->y, 3, 8, 0); }
-            if (e->type == CJ_EV_DIE) {
-                g->state = CJ_GS_DYING;
-                g->state_t = 0;
-                g->deaths++;
-                message(g, death_text(e->cause));
-                break;
-            }
+            else if (e->type == CJ_EV_RICOCHET) {
+                static const CjColor C[] = {0xffd08aff, 0xff8a3aff};
+                fx_sparks(&g->fx, e->x, e->y, 6, C, 2, 120, 0.3);
+            } else if (e->type == CJ_EV_STOMP) { g->shake = fmax(g->shake, 2.6); fx_dust(&g->fx, e->x, e->y, 7, 30, 0xf0d7beff); }
+            else if (e->type == CJ_EV_GROWL) g->shake = fmax(g->shake, 2);
+            else if (e->type == CJ_EV_THRUST) on_thrust(g, e);
+            else if (e->type == CJ_EV_LEVER) start_countdown(g, e);
+            /* the bats' cries, the laugh: sounds (step 5); the valve's finale and the princess: step 4b */
+            if (e->type == CJ_EV_DIE || e->type == CJ_EV_NUKE) { die(g, e->type == CJ_EV_DIE ? e : NULL); break; } /* the blast's own scene: step 4b */
             if (e->type == CJ_EV_EXIT) { on_exit(g, e); break; }
         }
+        if (g->state == CJ_GS_PLAY && g->world.alarm && !g->world.alarm_done) alarm_tick(g, dt);
         if (g->world.has_player) animate(g, dt);
     } else {
         g->state_t += dt;
-        if (g->state == CJ_GS_DYING && g->state_t >= DEATH_TIME) game_goto(g, g->level_id);
+        if (g->state == CJ_GS_DYING && g->state_t >= DEATH_TIME) game_goto(g, g->next_id); /* the world stands still meanwhile */
         else if (g->state == CJ_GS_EXITING && g->state_t >= EXIT_TIME) game_goto(g, g->next_id);
     }
 }
@@ -215,6 +297,38 @@ static void draw_toast(CjGame *g) {
     font_draw(&g->font_text, g->toast, 320, 56.5f, 13, CJ_ALIGN_CENTER, CJ_RGBA(255, 255, 255, (int)(a * 255)));
 }
 
+/* the air-raid siren's pitch (SFX.sirenF): the countdown's red pulses follow it */
+static double siren_f(double t) {
+    double u, c, hi;
+    if (t < 1.9) return 50 + 345 * (1 - exp(-t / 0.62));
+    u = fmod(t - 1.9, 2.8); c = u < 1.4 ? u / 1.4 : 2 - u / 1.4;
+    hi = t < 3.3 ? 50 + 345 * (1 - exp(-1.9 / 0.62)) : 405;
+    return hi + (285 - hi) * (0.5 - 0.5 * cos(c * CJ_PI));
+}
+
+/* level 2: a red vignette pulsing with the siren and a radiation sign counting down to the blast (drawCountdown) */
+static void draw_countdown(CjGame *g) {
+    const CjWorld *w = &g->world;
+    double t, wail, left, k, pop, a;
+    int n, j;
+    char num[8];
+    if (!w->alarm || w->alarm_done || !w->has_player || w->player.dead) return;
+    t = w->alarm_t;
+    wail = fmax(0, fmin(1, (siren_f(t) - 240) / 160));
+    draw_ring_grad(320, 240, 150, 430, 0xff141400, col_alpha(0xff1414ff, 0.12 + 0.24 * wail + 0.07 * sin(t * 11)));
+    left = ALARM_TIME - t; n = (int)fmax(1, ceil(left)); k = n - left; /* k: 0 at the start of each second */
+    pop = 1 + 0.45 * fmax(0, 1 - k / 0.18);
+    a = fmin(1, t * 6) * (k > 0.85 ? 1 - (k - 0.85) / 0.15 * 0.5 : 1);
+    draw_ellipse(320, 138, 44 * pop, 44 * pop, col_alpha(0x14060a8c, a), 0);
+    spr_draw_ex(spr("foes", "trefoil"), 320, 138, 0, pop, pop, col_alpha(CJ_RGBA(255, 200 + (int)floor(40 * wail + 0.5), 60, 230), a), 0);
+    snprintf(num, sizeof num, "%d", n);
+    for (j = 0; j < 12; j++) { /* outlinedText: a 9 px dark outline */
+        double an = j * CJ_TAU / 12;
+        font_draw(&g->font_display, num, (float)(320 + cos(an) * 4.5 * pop), (float)(138 + (3 + sin(an) * 4.5) * pop), (float)(56 * pop), CJ_ALIGN_CENTER, col_alpha(0x1d0a10ff, a));
+    }
+    font_draw(&g->font_display, num, 320, (float)(138 + 3 * pop), (float)(56 * pop), CJ_ALIGN_CENTER, col_alpha(0xff3b3bff, a));
+}
+
 void game_render(CjGame *g) {
     plat_clear(0x000000ff);
     if (g->loaded) {
@@ -228,7 +342,11 @@ void game_render(CjGame *g) {
         sc.fx = &g->fx;
         sc.draw_player = g->state != CJ_GS_DYING;
         sc.player_scale = g->state == CJ_GS_EXITING ? fmax(0, 1 - g->state_t * 2.2) : 1;
+        sc.ox = (cj_rand() * 2 - 1) * g->shake;
+        sc.oy = (cj_rand() * 2 - 1) * g->shake;
         render_level(&sc);
+        draw_countdown(g);
+        if (g->flash > 0) draw_rect(0, 0, 640, 480, col_alpha(g->flash_col, g->flash * 0.45));
     }
     if (g->message_t > 0) {
         double a = fmin(1, g->message_t * 3);

@@ -36,6 +36,8 @@ void plat_draw_image_ex(int image, const CjRect *src, const CjRect *dst, float a
 void plat_draw_triangles(int image, const CjVertex *v, int nv, const int *idx, int ni, int flags);
 void plat_fill_rect(const CjRect *r, CjColor c);
 void plat_clear(CjColor c);
+/* Moves everything drawn after it by (x, y) logical pixels (the screen shake). */
+void plat_set_offset(float x, float y);
 
 /* Reads a whole file from the assets folder into a malloc'd, NUL-terminated
  * buffer. Returns its size, or -1. The caller frees *out with free(). */

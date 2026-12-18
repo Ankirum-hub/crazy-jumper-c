@@ -135,6 +135,138 @@ sprite('objects', 'exit_board', [-18, -11, 18, 11], g => { /* swings about its m
   g.fillStyle = '#fff4d6'; g.beginPath(); g.moveTo(10.5, -2.5); g.lineTo(13.5, 0.6); g.lineTo(10.5, 3.6); g.closePath(); g.fill();
 });
 
+/* ---- world 1's foes and level 2 / level 10 objects (group foes) ----
+   Animated drawings are exported as frames over one period of their motion; the C code picks the frame. */
+const SPR_GHOST_FRAMES = 12, SPR_BAT_FRAMES = 12, SPR_BULLET_FRAMES = 12, SPR_WARN_FRAMES = 8, SPR_PRINCESS_FRAMES = 12;
+/* ghost, centred on (x + 16, y + 17); one period of its tail is 2 pi / 6 s */
+for (const dir of [1, -1]) for (let i = 0; i < SPR_GHOST_FRAMES; i++) {
+  const t = i / SPR_GHOST_FRAMES * TAU / 6;
+  sprite('foes', `ghost_${dir > 0 ? 'r' : 'l'}${i}`, [-28, -28, 28, 28], g => drawGhost(g, -16, -17, dir, t, 0, 0, 0, 0));
+  sprite('foes', `hazmat_${dir > 0 ? 'r' : 'l'}${i}`, [-34, -34, 34, 34], g => drawHazmatGhost(g, dir, t, 0, 0));
+}
+/* bats (facing right; flipped by the C code): flying (wings: sin(t * 19)), diving, shrieking, asleep */
+for (let i = 0; i < SPR_BAT_FRAMES; i++) sprite('foes', `bat_fly${i}`, [-24, -24, 24, 24], g => drawBat(g, 0, 0, i / SPR_BAT_FRAMES * TAU / 19, 1, 'fly', 0));
+sprite('foes', 'bat_dive', [-24, -24, 24, 24], g => drawBat(g, 0, 0, 0, 1, 'dive', 0));
+for (let i = 0; i < SPR_WARN_FRAMES; i++) sprite('foes', `bat_warn${i}`, [-24, -24, 26, 24], g => drawBat(g, 0, 0, i / SPR_WARN_FRAMES * 9 / 26 + 3 * TAU / 70, 1, 'warn', 0)); /* t chosen so the shudder is 0: the C code shakes it */
+sprite('foes', 'bat_asleep', [-10, -2, 10, 26], g => { /* (0, 0): where its feet grip, minus 8 px; the C code sways it */
+  const keep = Math.sin; Math.sin = () => 0; try { drawBatAsleep(g, 0, 8, -1e9); } finally { Math.sin = keep; } });
+/* level 9's fireball flying left (the C code flips it): its additive flame and glow, the core drawn by the C code */
+for (let i = 0; i < SPR_BULLET_FRAMES; i++) sprite('foes', `fireball${i}`, [-24, -24, 24, 24], g => { /* drawBullet's additive part */
+  const t = i / SPR_BULLET_FRAMES * TAU / 31, d = 1;
+  glow(g, 0, 0, 17, 'rgba(255,120,30,A)', 0.6);
+  [['255,70,20', 0.55, 5.4, 15], ['255,150,45', 0.6, 4.3, 12], ['255,232,150', 0.75, 3, 8]].forEach(([c, a, r, L], j) => {
+    const len = L + 3.5 * Math.sin(t * 31 + j * 2.1), wob = Math.sin(t * 23 + j * 1.7) * 1.3;
+    g.fillStyle = `rgba(${c},${a})`; g.beginPath(); g.moveTo(0, -r);
+    g.quadraticCurveTo(d * len * 0.55, -r * 0.9 + wob, d * len, wob * 0.6);
+    g.quadraticCurveTo(d * len * 0.55, r * 0.9 + wob, 0, r); g.closePath(); g.fill();
+  });
+  glow(g, 0, 0, 8, 'rgba(255,220,120,A)', 0.9);
+});
+/* level 2: the red lever (arm turning about its pivot, base), the warning sign, the bunker rising */
+sprite('foes', 'lever_arm', [-6, -24, 6, 2], g => {
+  g.lineJoin = 'round'; g.lineWidth = 1.3; g.strokeStyle = '#1c2230';
+  g.fillStyle = '#c92a2a'; rr(g, -1.6, -17, 3.2, 17, 1.4); g.fill(); g.stroke();
+  g.fillStyle = '#ff4a4a'; ell(g, 0, -18, 3.8, 3.8); g.fill(); g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.6)'; ell(g, -1.2, -19.2, 1.2, 1); g.fill();
+});
+sprite('foes', 'lever_base', [-13, -12, 13, 2], g => { /* (0, 0): the middle of its foot */
+  g.lineJoin = 'round'; g.lineWidth = 1.3; g.strokeStyle = '#1c2230';
+  const bx = g.createLinearGradient(0, -10, 0, 0); bx.addColorStop(0, '#7f8aa0'); bx.addColorStop(1, '#4d566a');
+  g.fillStyle = bx; rr(g, -11, -10, 22, 10, 2.5); g.fill(); g.stroke();
+  g.fillStyle = '#2a3040'; ell(g, -7.5, -5, 1, 1); g.fill(); ell(g, 7.5, -5, 1, 1); g.fill();
+});
+for (const id of SPR_LEVELS) (LEVELS[id].ents || []).filter(e => e[0] === 'sign').forEach((e, i) => {
+  sprite('foes', `${id}_sign${i}`, [-60, -80, 60, 6], g => drawSign(g, -52, -72, e[3], 0, 0)); /* (0, 0): the foot of the sign, its pivot */
+});
+const SPR_BUNKER_FRAMES = 16;
+for (let i = 0; i <= SPR_BUNKER_FRAMES; i++) sprite('foes', `bunker${i}`, [-22, -60, 22, 6], g => drawBunker(g, -13, -32, i / SPR_BUNKER_FRAMES, 3 * Math.PI / 28, 0)); /* (0, 0): its base, light off */
+/* level 10: the pipe along the ceiling, the valve and its wheel, the cage (back bars, front), the princess inside, the help bubble */
+sprite('foes', 'pipe', [-6, -2, 626, 466], g => drawPipe(g, 0, 0, 0, 0));
+sprite('foes', 'valve_body', [-16, -10, 20, 30], g => { /* drawValve without its wheel; (0, 0): the wheel's axle */
+  const cx = PIPE_X - 6, cy = 6;
+  g.translate(-cx, -cy - 1);
+  g.fillStyle = 'rgba(10,5,20,0.3)'; ell(g, cx, PIPE_FLOOR - 432, 12, 2.5); g.fill();
+  g.fillStyle = '#c69a3a'; g.strokeStyle = '#3a2810'; g.lineWidth = 1.3; rr(g, PIPE_X - 9, cy - 5, 18, 22, 4); g.fill(); g.stroke();
+  g.fillStyle = 'rgba(255,240,190,0.5)'; g.fillRect(PIPE_X - 7, cy - 3, 3, 18);
+  g.fillStyle = '#8a6a2a'; g.fillRect(cx - 2, cy - 1, 10, 4);
+});
+sprite('foes', 'valve_wheel', [-14, -14, 14, 14], g => {
+  g.strokeStyle = '#7a0f1c'; g.lineWidth = 4.2; g.beginPath(); g.arc(0, 0, 9, 0, TAU); g.stroke();
+  g.strokeStyle = '#e8343f'; g.lineWidth = 2.6; g.beginPath(); g.arc(0, 0, 9, 0, TAU); g.stroke();
+  g.strokeStyle = '#b81d2a'; g.lineWidth = 2; g.beginPath(); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; g.moveTo(0, 0); g.lineTo(Math.cos(a) * 8.5, Math.sin(a) * 8.5); } g.stroke();
+  g.fillStyle = '#ffd34a'; ell(g, 0, 0, 2.6, 2.6); g.fill();
+  g.fillStyle = '#ffffff'; ell(g, -4.6, -6.6, 1.2, 0.8); g.fill();
+});
+for (const id of SPR_LEVELS) (LEVELS[id].ents || []).filter(e => e[0] === 'cage').forEach(e => {
+  const [x, y] = [e[1], e[2]];
+  /* drawCage draws the chain, shadow and back bars, then the princess (inner), then the front: split there */
+  sprite('foes', `${id}_cage_back`, [x - 4, 0, x + 44, y + 60], g => { try { drawCage(g, x, y, 0, 0, () => { throw 0; }); } catch (e) { if (e !== 0) throw e; } }, true);
+  sprite('foes', `${id}_cage`, [x - 4, 0, x + 44, y + 60], g => drawCage(g, x, y, 0, 0, () => g.clearRect(-1e4, -1e4, 2e4, 2e4)), true);
+});
+for (let i = 0; i < SPR_PRINCESS_FRAMES; i++) sprite('foes', `princess_wave${i}`, [-16, -48, 16, 4], g => drawPrincess(g, -16, -32, i / SPR_PRINCESS_FRAMES * TAU / 10, false)); /* (0, 0): her feet */
+sprite('foes', 'trefoil', [-40, -40, 40, 40], g => drawTrefoil(g, 0, 0, 36, '#ffffff', 'rgba(0,0,0,0)')); /* the countdown's radiation sign, tinted by the C code */
+sprite('foes', 'help', [-30, -16, 30, 16], g => drawHelpBubble(g, -16, -6, 0)); /* (0, 0): the bubble's centre; the C code bobs it */
+
+/* level 10's boss (drawBoss) in parts, in the coordinates of his 200x210 box: the C code walks and poses them.
+   The head turns about (96, 70) and has one sprite per opening of the mouth (roar 0..1); the eyes' red glow and the
+   fork arm (a stretched capsule) are drawn by the C code; the fork turns about the fist, (70, 116). */
+const BC = '#b8692e', BCD = '#8c4b1f', BICE = '#fff7ec', BLINE = '#3a1a09', SPR_ROARS = 10;
+sprite('foes', 'boss_leg_back', [96, 144, 148, 200], g => {
+  g.lineJoin = 'round'; g.lineCap = 'round'; g.lineWidth = 3; g.strokeStyle = BLINE;
+  cookieShape(g, BCD, 104, 152, 36, 42, 15); g.strokeStyle = BICE; g.lineWidth = 2.6; icingZig(g, 108, 136, 180, 2.5, 6);
+});
+sprite('foes', 'boss_leg_front', [54, 144, 106, 200], g => {
+  g.lineJoin = 'round'; g.lineCap = 'round'; g.lineWidth = 3; g.strokeStyle = BLINE;
+  cookieShape(g, BC, 62, 152, 36, 42, 15); g.strokeStyle = BICE; g.lineWidth = 2.6; icingZig(g, 66, 94, 180, 2.5, 6);
+});
+sprite('foes', 'boss_body', [50, 76, 166, 178], g => { /* the back arm and the body with its candy buttons */
+  g.lineJoin = 'round'; g.lineCap = 'round'; g.lineWidth = 3; g.strokeStyle = BLINE;
+  g.save(); g.translate(140, 102); g.rotate(-0.25); cookieShape(g, BCD, -9, -4, 18, 40, 9); g.strokeStyle = BICE; g.lineWidth = 2.4; icingZig(g, -6, 6, 26, 2, 4); g.restore();
+  g.strokeStyle = BLINE; g.lineWidth = 3;
+  const tg = g.createLinearGradient(60, 84, 140, 170); tg.addColorStop(0, '#d98c4a'); tg.addColorStop(1, '#9b5422');
+  cookieShape(g, tg, 58, 84, 84, 86, 26);
+  [[100, 106, '#a64dff'], [100, 128, '#ff3d6e'], [100, 150, '#33ccff']].forEach(([x, y, c]) => {
+    g.fillStyle = c; g.beginPath(); g.moveTo(x - 7, y + 4); g.quadraticCurveTo(x - 7, y - 7, x, y - 7); g.quadraticCurveTo(x + 7, y - 7, x + 7, y + 4); g.closePath(); g.fill(); g.lineWidth = 2; g.stroke();
+    g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(x - 3, y - 4, 1.4, 1.4); g.fillRect(x + 1, y - 1, 1.4, 1.4);
+  });
+});
+function sprBossHead(g, roar) {
+  g.translate(-96, -70); g.lineJoin = 'round'; g.lineCap = 'round';
+  const hg = g.createRadialGradient(80, 28, 10, 96, 50, 64); hg.addColorStop(0, '#e9a05d'); hg.addColorStop(0.6, '#c0732f'); hg.addColorStop(1, '#91501f');
+  g.fillStyle = hg; g.strokeStyle = BLINE; g.lineWidth = 3.2; ell(g, 96, 50, 56, 44); g.fill(); g.stroke();
+  g.strokeStyle = 'rgba(255,247,236,0.85)'; g.lineWidth = 2.2; g.setLineDash([5, 4]); ell(g, 96, 50, 49, 37.5); g.stroke(); g.setLineDash([]);
+  g.fillStyle = 'rgba(90,40,10,0.35)'; [[120, 22], [132, 60], [72, 76], [118, 80], [60, 30]].forEach(([x, y]) => { ell(g, x, y, 1.8, 1.4); g.fill(); });
+  g.fillStyle = 'rgba(255,80,80,0.35)'; ell(g, 52, 62, 8, 5); g.fill(); ell(g, 118, 62, 8, 5); g.fill();
+  [[66, 47], [101, 47]].forEach(([x, y]) => {
+    g.fillStyle = BICE; ell(g, x, y, 9, 8.5); g.fill(); g.strokeStyle = BLINE; g.lineWidth = 2; g.stroke();
+    g.fillStyle = '#2a0a06'; ell(g, x - 2.5, y + 1, 4.5, 5); g.fill();
+    g.fillStyle = '#ff4a3a'; ell(g, x - 2.5, y + 1, 1.8, 2); g.fill();
+  });
+  g.strokeStyle = BICE; g.lineWidth = 4.5;
+  g.beginPath(); g.moveTo(52, 30); g.lineTo(77, 39); g.moveTo(90, 39); g.lineTo(114, 29); g.stroke();
+  if (roar > 0.04) {
+    const o = roar;
+    g.fillStyle = '#3a0d08'; g.beginPath(); g.moveTo(58, 72); g.quadraticCurveTo(83, 60 - 3 * o, 108, 72); g.quadraticCurveTo(83, 86 + 22 * o, 58, 72); g.fill();
+    g.strokeStyle = BLINE; g.lineWidth = 2; g.stroke();
+    g.fillStyle = '#c23a2e'; ell(g, 84, 76 + 13 * o, 11, 3 + 2.5 * o); g.fill();
+    g.strokeStyle = BICE; g.lineWidth = 2; icingZig(g, 63, 103, 70.5 - o, 2.6, 7); icingZig(g, 69, 97, 77 + 12 * o, 2.2, 5);
+  } else {
+    g.fillStyle = '#3a0d08'; g.beginPath(); g.moveTo(60, 74); g.quadraticCurveTo(83, 62, 106, 74); g.quadraticCurveTo(83, 86, 60, 74); g.fill();
+    g.strokeStyle = BICE; g.lineWidth = 2; icingZig(g, 64, 102, 74, 2.6, 7);
+  }
+}
+for (let i = 0; i <= SPR_ROARS; i++) sprite('foes', `boss_head${i}`, [-62, -72, 62, 44], g => sprBossHead(g, i / SPR_ROARS));
+sprite('foes', 'boss_fork', [-72, -24, 14, 26], g => { /* (0, 0): the fist, (70, 116) in his box */
+  g.translate(-70, -116); g.lineJoin = 'round'; g.lineCap = 'round';
+  g.fillStyle = forkMetal(g); g.strokeStyle = '#2d3442'; g.lineWidth = 2.2;
+  rr(g, 24, 111, 44, 9, 4); g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(31, 96); g.quadraticCurveTo(22, 96, 22, 106); g.lineTo(22, 126); g.quadraticCurveTo(22, 137, 31, 137); g.quadraticCurveTo(34, 116.5, 31, 96); g.closePath(); g.fill(); g.stroke();
+  [98, 113, 128].forEach(ty => { g.beginPath(); g.moveTo(24, ty); g.lineTo(5, ty + 1); g.lineTo(2, ty + 3.5); g.lineTo(5, ty + 6); g.lineTo(24, ty + 7); g.closePath(); g.fill(); g.stroke(); g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = 1; g.beginPath(); g.moveTo(21, ty + 2); g.lineTo(8, ty + 2.4); g.stroke(); g.strokeStyle = '#2d3442'; g.lineWidth = 2.2; });
+  g.strokeStyle = BLINE; g.lineWidth = 3;
+  g.fillStyle = BC; ell(g, 69, 116, 11.5, 11); g.fill(); g.stroke();
+  g.strokeStyle = 'rgba(60,25,8,0.55)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(61, 112); g.lineTo(69, 112); g.moveTo(60, 117); g.lineTo(69, 117); g.moveTo(61, 122); g.lineTo(69, 122); g.stroke();
+});
+
 window.__sprites = {
   list: groups => Object.keys(SPR).filter(k => !groups.length || groups.some(g => k === g || k.startsWith(g + '/')))
     .flatMap(k => SPR[k].map(j => [k, j.name])),

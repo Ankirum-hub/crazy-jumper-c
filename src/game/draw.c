@@ -67,6 +67,22 @@ void draw_ellipse_line(double x, double y, double rx, double ry, double width, C
     plat_draw_triangles(-1, v, SEG * 2, idx, SEG * 6, 0);
 }
 
+void draw_ring_grad(double x, double y, double r0, double r1, CjColor c0, CjColor c1) {
+    CjVertex v[SEG * 2];
+    int idx[SEG * 6], i;
+    for (i = 0; i < SEG; i++) {
+        double a = CJ_TAU * i / SEG, ca = cos(a), sa = sin(a);
+        v[i * 2] = vtx(x + ca * r0, y + sa * r0, c0);
+        v[i * 2 + 1] = vtx(x + ca * r1, y + sa * r1, c1);
+    }
+    for (i = 0; i < SEG; i++) {
+        int a = i * 2, b = ((i + 1) % SEG) * 2;
+        idx[i * 6] = a; idx[i * 6 + 1] = a + 1; idx[i * 6 + 2] = b;
+        idx[i * 6 + 3] = b; idx[i * 6 + 4] = a + 1; idx[i * 6 + 5] = b + 1;
+    }
+    plat_draw_triangles(-1, v, SEG * 2, idx, SEG * 6, 0);
+}
+
 void draw_glow(double x, double y, double r, CjColor c, int flags) {
     /* a radial gradient from c at the centre to transparent at r, in two rings for a softer falloff */
     CjVertex v[1 + SEG * 2];
