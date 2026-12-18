@@ -5,14 +5,13 @@
 #include <string.h>
 
 #include "draw.h"
+#include "finale.h"
 #include "sprite.h"
 
-#define PIPE_X 618
 #define GHOST_FRAMES 12
 #define BAT_FRAMES 12
 #define WARN_FRAMES 8
 #define FIREBALL_FRAMES 12
-#define PRINCESS_FRAMES 12
 #define BUNKER_FRAMES 16
 #define ROARS 10
 
@@ -67,67 +66,61 @@ static void draw_lever(const CjLever *l, double t) {
 
 /* ---------- level 10 ---------- */
 
-static void draw_level10_back(const CjScene *s) {
-    const CjWorld *w = s->w;
-    double t = s->t;
-    char name[40];
-    spr_draw(spr("foes", "pipe"), 0, 0, 0xffffffff);
-    if (w->has_cage) {
-        double b = sin(t * 5) * 1.6, sc = 1 + fmax(0, sin(t * 5)) * 0.06;
-        snprintf(name, sizeof name, "%s_cage_back", s->id);
-        spr_draw(spr("foes", name), 0, 0, 0xffffffff);
-        spr_draw(foe("princess_wave%d", frame_of(t, 10, 0, PRINCESS_FRAMES)), w->cage_x + 20, w->cage_y + 52, 0xffffffff);
-        snprintf(name, sizeof name, "%s_cage", s->id);
-        spr_draw(spr("foes", name), 0, 0, 0xffffffff);
-        spr_draw_ex(spr("foes", "help"), w->cage_x - 24, w->cage_y + 10 + b, 0, sc, sc, 0xffffffff, 0);
-    }
-    if (w->has_valve) {
-        double cx = PIPE_X - 6, cy = w->valve_y + 7;
-        spr_draw(spr("foes", "valve_body"), cx, cy, 0xffffffff);
-        spr_draw_ex(spr("foes", "valve_wheel"), cx, cy, 0, 1, 1, 0xffffffff, 0);
-    }
-}
+/* the boss's frame: scaled about (cx, cy) in the finale */
+typedef struct { double sx, sy, cx, cy; CjColor tint; } BossXf;
+static double bxf_x(const BossXf *T, double x) { return T->cx + (x - T->cx) * T->sx; }
+static double bxf_y(const BossXf *T, double y) { return T->cy + (y - T->cy) * T->sy; }
 
 /* the fork arm: a capsule from the shoulder to the fist with an icing band (cookieShape, icingZig) */
-static void boss_arm(double x0, double y0, double x1, double y1) {
+static void boss_arm(const BossXf *T, double x0, double y0, double x1, double y1) {
     double dx = x1 - x0, dy = y1 - y0, al = hypot(dx, dy), ux = al > 0 ? dx / al : 1, uy = al > 0 ? dy / al : 0;
     double pts[2 * 35], zig[10];
     int n = 0, i;
     /* in the arm's frame the capsule runs from x = -10 to al, 20 px thick: circle centres at 0 and al - 10 */
     for (i = 0; i <= 16; i++) {
         double a = -CJ_PI / 2 + CJ_PI * i / 16, lx = al - 10 + cos(a) * 10, ly = sin(a) * 10;
-        pts[n++] = x0 + lx * ux - ly * uy; pts[n++] = y0 + lx * uy + ly * ux;
+        pts[n++] = bxf_x(T, x0 + lx * ux - ly * uy); pts[n++] = bxf_y(T, y0 + lx * uy + ly * ux);
     }
     for (i = 0; i <= 16; i++) {
         double a = CJ_PI / 2 + CJ_PI * i / 16, lx = cos(a) * 10, ly = sin(a) * 10;
-        pts[n++] = x0 + lx * ux - ly * uy; pts[n++] = y0 + lx * uy + ly * ux;
+        pts[n++] = bxf_x(T, x0 + lx * ux - ly * uy); pts[n++] = bxf_y(T, y0 + lx * uy + ly * ux);
     }
-    draw_poly(pts, n / 2, 0xb8692eff, 0);
+    draw_poly(pts, n / 2, col_alpha(0xb8692eff, (T->tint & 255) / 255.0), 0);
     pts[n] = pts[0]; pts[n + 1] = pts[1]; /* closed outline */
-    draw_polyline(pts, n / 2 + 1, 3, 0x3a1a09ff, 0);
+    draw_polyline(pts, n / 2 + 1, 3 * T->sx, col_alpha(0x3a1a09ff, (T->tint & 255) / 255.0), 0);
     for (i = 0; i <= 4; i++) { /* the icing band across the arm, 3 px from the shoulder */
         double lx = 3 - (i % 2 ? 2.4 : -2.4), ly = -6 + 3 * i;
-        zig[i * 2] = x0 + lx * ux - ly * uy; zig[i * 2 + 1] = y0 + lx * uy + ly * ux;
+        zig[i * 2] = bxf_x(T, x0 + lx * ux - ly * uy); zig[i * 2 + 1] = bxf_y(T, y0 + lx * uy + ly * ux);
     }
-    draw_polyline(zig, 5, 2.2, 0xfff7ecff, 0);
+    draw_polyline(zig, 5, 2.2 * T->sx, col_alpha(0xfff7ecff, (T->tint & 255) / 255.0), 0);
 }
 
-void draw_boss(double bx, double by, double t, double walk, const CjBossPose *P) {
+static void boss_part(const BossXf *T, CjSprite *sp, double x, double y, double ang) {
+    spr_draw_ex(sp, bxf_x(T, x), bxf_y(T, y), ang, T->sx, T->sy, T->tint, 0);
+}
+
+void draw_boss_ex(double bx, double by, double t, double walk, const CjBossPose *P, double sx, double sy, double cx, double cy, double alpha) {
     double sw = sin(walk), l1 = fmax(0, sw) * 6, l2 = fmax(0, -sw) * 6, bob = -fabs(sw) * 2.4 + P->lift, roar = P->roar;
     double ang = roar > 0 ? -0.07 * roar : 0, hx = bx + 96, hy = by + 70 + bob, ca = cos(ang), sa = sin(ang);
     double pulse = fmax(roar, 0.65 + 0.35 * sin(t * 4)), fb = -fabs(sw) * 2.4 + sin(walk * 2) * 1.2;
     int head = roar > 0.04 ? (int)fmax(1, floor(roar * ROARS + 0.5)) : 0, i;
-    draw_ellipse(bx + 102, by + 192, 62, 6.5, 0x0000004c, 0);
-    spr_draw(spr("foes", "boss_leg_back"), bx, by - l2, 0xffffffff);
-    spr_draw(spr("foes", "boss_body"), bx, by + bob, 0xffffffff);
-    spr_draw(spr("foes", "boss_leg_front"), bx, by - l1, 0xffffffff);
-    spr_draw_ex(foe("boss_head%d", head), hx, hy, ang, 1, 1, 0xffffffff, 0);
+    BossXf T;
+    T.sx = sx; T.sy = sy; T.cx = cx; T.cy = cy; T.tint = col_alpha(0xffffffff, alpha);
+    draw_ellipse(bxf_x(&T, bx + 102), bxf_y(&T, by + 192), 62 * sx, 6.5 * sy, col_alpha(0x0000004c, alpha), 0);
+    boss_part(&T, spr("foes", "boss_leg_back"), bx, by - l2, 0);
+    boss_part(&T, spr("foes", "boss_body"), bx, by + bob, 0);
+    boss_part(&T, spr("foes", "boss_leg_front"), bx, by - l1, 0);
+    boss_part(&T, foe("boss_head%d", head), hx, hy, ang);
     for (i = 0; i < 2; i++) { /* the candy eyes' red glow */
         double ex = (i ? 98.5 : 63.5) - 96, ey = 48 - 70;
-        glow(hx + ex * ca - ey * sa, hy + ex * sa + ey * ca, 9, 0xff281eff, 0.8 * pulse, 1);
+        glow(bxf_x(&T, hx + ex * ca - ey * sa), bxf_y(&T, hy + ex * sa + ey * ca), 9 * sx, 0xff281eff, 0.8 * pulse * alpha, 1);
     }
-    boss_arm(bx + 76, by + 104 + P->lift + fb, bx + P->fx, by + P->fy + fb);
-    spr_draw_ex(spr("foes", "boss_fork"), bx + P->fx, by + P->fy + fb, P->a, 1, 1, 0xffffffff, 0);
+    boss_arm(&T, bx + 76, by + 104 + P->lift + fb, bx + P->fx, by + P->fy + fb);
+    boss_part(&T, spr("foes", "boss_fork"), bx + P->fx, by + P->fy + fb, P->a);
+}
+
+void draw_boss(double bx, double by, double t, double walk, const CjBossPose *P) {
+    draw_boss_ex(bx, by, t, walk, P, 1, 1, 0, 0, 1);
 }
 
 /* ---------- ghosts, fireballs, bats ---------- */
@@ -169,10 +162,12 @@ void foes_draw_mid(const CjScene *s) {
     const CjWorld *w = s->w;
     double t = s->t, a = s->a, suit = w->alarm ? smooth(0.7, 1.0, w->alarm_t) : 0;
     int i;
-    if (w->has_valve) draw_level10_back(s);
+    if (w->has_valve) finale_draw_back(s->fin, w, s->id, t);
     if (w->has_bunker && w->alarm) draw_bunker(s);
     for (i = 0; i < w->nlevers; i++) draw_lever(&w->levers[i], t);
-    if (w->has_boss) {
+    if (w->has_princess) finale_draw_princess(s->fin, w, t);
+    if (s->fin->active) finale_draw_boss(s->fin, t);
+    else if (w->has_boss) {
         CjBossPose P = boss_pose(&w->boss);
         draw_boss(lerp(w->boss.px, w->boss.x, a), w->boss.y, t, w->boss.dist / 44 * CJ_PI, &P);
     }

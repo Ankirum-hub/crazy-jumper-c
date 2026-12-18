@@ -15,5 +15,7 @@ void foes_draw_front(const CjScene *s);
 
 /* the boss at (bx, by) (his 200x210 box), walking (walk: his stride's phase), in pose P (drawBoss) */
 void draw_boss(double bx, double by, double t, double walk, const CjBossPose *P);
+/* the same scaled by (sx, sy) about (cx, cy) and faded to alpha (the finale: he goes soft under the water) */
+void draw_boss_ex(double bx, double by, double t, double walk, const CjBossPose *P, double sx, double sy, double cx, double cy, double alpha);
 
 #endif

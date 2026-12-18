@@ -14,11 +14,16 @@ typedef struct {
 
 typedef enum { FACE_NORMAL, FACE_BLINK, FACE_SHOCK, FACE_DEAD, FACE_LOVE } CjFace;
 
+/* drawExplorer's o.pose: the arms and legs of special moments */
+typedef enum { POSE_NONE, POSE_SHOCK, POSE_FLAIL, POSE_CARRY, POSE_LIMP, POSE_PANIC } CjPoseKind;
+
 typedef struct {
     int facing, on_ground;
     double sx, sy, vx, vy, phase, t, hat, alpha, blush;
     CjFace face;
     int no_hat;
+    CjPoseKind pose;
+    double hang;              /* POSE_LIMP: how far his limbs hang towards the ground */
 } CjExplorerPose;
 
 void vis_reset(CjVis *v);

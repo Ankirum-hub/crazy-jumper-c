@@ -17,6 +17,7 @@ CjParticle *fx_spawn(CjFx *f, CjFxKind kind, double x, double y) {
     p = &f->p[f->n++];
     memset(p, 0, sizeof *p);
     p->kind = kind; p->x = x; p->y = y; p->life = 1; p->size = 2; p->color = 0xffffffff;
+    p->alpha = 0.55; p->seed = cj_rand() * 6;
     return p;
 }
 
@@ -53,6 +54,12 @@ void fx_update(CjFx *f, double dt) {
         d = exp(-p->drag * dt);
         p->vx *= d; p->vy *= d; p->vy += p->g * dt;
         p->x += p->vx * dt; p->y += p->vy * dt; p->rot += p->vr * dt;
+        if (p->floor > 0 && p->y >= p->floor) { /* pieces that land and bounce */
+            double f = exp(-7 * dt);
+            p->y = p->floor;
+            if (p->vy > 70) { p->vy = -p->vy * 0.33; p->vx *= 0.6; p->vr *= 0.55; } else p->vy = 0;
+            p->vx *= f; p->vr *= f;
+        }
     }
 }
 
@@ -82,7 +89,7 @@ void fx_draw(const CjFx *f) {
             break;
         case FX_SMOKE:
             r = p->size * (0.5 + k * 1.6);
-            draw_ellipse(p->x, p->y, r, r, col_alpha(p->color, a * a * 0.55), 0);
+            draw_ellipse(p->x, p->y, r, r, col_alpha(p->color, a * a * p->alpha), 0);
             break;
         case FX_PIECE: {
             double c = cos(p->rot), sn = sin(p->rot), hw = p->size / 2, ht = p->size / 3, hb = p->size * 0.66 - ht;
@@ -105,6 +112,41 @@ void fx_draw(const CjFx *f) {
                 }
                 font_draw(text_font, p->text, (float)p->x, (float)p->y, (float)p->size, CJ_ALIGN_CENTER, col_alpha(p->color, al));
             }
+            break;
+        case FX_HEART: { /* heartPath: two cubic lobes */
+            double hx = p->x + sin(p->t * 4 + p->seed) * 3, hy = p->y, sz = p->size, pts[2 * 34];
+            int n = 0, j;
+            for (j = 0; j <= 16; j++) { /* left lobe, from the tip up to the dip */
+                double u = j / 16.0, v = 1 - u;
+                pts[n++] = v * v * v * hx + 3 * v * v * u * (hx - sz * 1.6) + 3 * v * u * u * (hx - sz * 0.7) + u * u * u * hx;
+                pts[n++] = v * v * v * (hy + sz * 0.9) + 3 * v * v * u * (hy - sz * 0.1) + 3 * v * u * u * (hy - sz * 1.3) + u * u * u * (hy - sz * 0.45);
+            }
+            for (j = 1; j <= 16; j++) { /* right lobe, back down to the tip */
+                double u = j / 16.0, v = 1 - u;
+                pts[n++] = v * v * v * hx + 3 * v * v * u * (hx + sz * 0.7) + 3 * v * u * u * (hx + sz * 1.6) + u * u * u * hx;
+                pts[n++] = v * v * v * (hy - sz * 0.45) + 3 * v * v * u * (hy - sz * 1.3) + 3 * v * u * u * (hy - sz * 0.1) + u * u * u * (hy + sz * 0.9);
+            }
+            /* fan from the middle of the heart, which every edge point can see */
+            {   double c[2 * 35];
+                c[0] = hx; c[1] = hy - sz * 0.2;
+                memcpy(c + 2, pts, sizeof(double) * n);
+                c[n + 2] = pts[0]; c[n + 3] = pts[1];
+                draw_poly(c, n / 2 + 2, col_alpha(p->color, fmin(1, a * 2)), 0); }
+            break;
+        }
+        case FX_CONFETTI: {
+            double c = cos(p->rot), sn = sin(p->rot), sx = cos(p->t * 9 + p->seed), q[8] = {-3, -1.6, 3, -1.6, 3, 1.6, -3, 1.6};
+            int j;
+            for (j = 0; j < 4; j++) {
+                double x = q[j * 2] * sx, y = q[j * 2 + 1];
+                q[j * 2] = p->x + x * c - y * sn; q[j * 2 + 1] = p->y + x * sn + y * c;
+            }
+            draw_poly(q, 4, col_alpha(p->color, fmin(1, a * 2.5)), 0);
+            break;
+        }
+        case FX_RIPPLE:
+            r = p->size * (0.3 + k);
+            draw_ellipse_line(p->x, p->y, r, r * 0.26, 2.2 * a + 0.5, col_alpha(p->color, a));
             break;
         default:
             draw_ellipse(p->x, p->y, p->size, p->size, col_alpha(p->color, a), 0);
