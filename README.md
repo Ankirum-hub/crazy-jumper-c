@@ -7,13 +7,13 @@ The web version remains the reference for levels, physics and behaviour.
 
 | Path | Contents |
 |---|---|
-| `src/game/` | Game logic in plain C99, no SDL: input, fonts, game state, fixed 120 Hz step |
+| `src/game/` | Game logic in plain C99, no SDL: input, fonts, levels, world physics (port of the web game's `core.js`), game state |
 | `src/platform/platform.h` | What the game needs from the machine: images, rectangles, asset files |
 | `src/platform/sdl2/` | Windows, macOS and Linux (SDL2 + SDL2_image) |
 | `src/platform/null/` | Headless platform for the unit tests |
-| `assets/` | Data read at run time: fonts now, then levels, sprites and sounds |
-| `tools/` | Exporters from the web game (`gen_font.py` bakes its fonts) |
-| `tests/` | Unit tests (`ctest`) |
+| `assets/` | Data read at run time: fonts, levels (`assets/levels/*.txt`), then sprites and sounds |
+| `tools/` | Exporters from the web game: `gen_font.py` (fonts), `export_levels.js` (levels), `golden_player.js` (reference physics runs) |
+| `tests/` | Unit tests (`ctest`); `tests/golden/player.txt` holds runs recorded from the web game that the C physics must reproduce |
 
 A console port only adds a folder next to `src/platform/sdl2/`.
 The logical screen is 640×480; images can be drawn at a higher resolution (2×) and keep it on large screens.
@@ -31,6 +31,8 @@ ctest --test-dir build
 
 `-DCJ_VENDOR_SDL=ON` downloads SDL2 and builds it in statically, as the release builds do (no DLL to ship).
 GitHub Actions builds Windows, macOS (universal) and Linux on every pull request.
+
+`./build/CrazyJumper --level L7` starts in a given level (L1 to L10, C1, C2).
 
 ## Controls
 

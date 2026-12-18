@@ -92,10 +92,11 @@ endif()
 # ---- tests (headless platform) ----
 if(CJ_BUILD_TESTS)
   enable_testing()
-  foreach(t input game)
+  foreach(t input game physics)
     add_executable(test_${t} tests/test_${t}.c src/platform/null/plat_null.c)
     target_link_libraries(test_${t} PRIVATE cjgame)
-    target_compile_definitions(test_${t} PRIVATE CJ_SOURCE_ASSETS="${CMAKE_SOURCE_DIR}/assets")
+    target_compile_definitions(test_${t} PRIVATE CJ_SOURCE_ASSETS="${CMAKE_SOURCE_DIR}/assets"
+                                                CJ_SOURCE_TESTS="${CMAKE_SOURCE_DIR}/tests")
     add_test(NAME ${t} COMMAND test_${t})
   endforeach()
 endif()
