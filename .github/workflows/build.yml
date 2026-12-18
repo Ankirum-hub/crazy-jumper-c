@@ -16,7 +16,7 @@ jobs:
             name: Linux
           - os: windows-latest
             name: Windows
-          - os: macos-14
+          - os: macos-latest
             name: Mac
     runs-on: ${{ matrix.os }}
     steps:
@@ -71,3 +71,25 @@ jobs:
         with:
           name: CrazyJumper-${{ matrix.name }}
           path: out/*
+
+  # the three builds as a pre-release per branch (Releases page of the repository)
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          tag="build-${BRANCH//\//-}"
+          gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create "$tag" out/* --repo "$GITHUB_REPOSITORY" --prerelease --target "$SHA" \
+            --title "Build: $BRANCH" --notes "Windows, Mac and Linux builds of $BRANCH (${SHA:0:7}). See README.txt inside."
