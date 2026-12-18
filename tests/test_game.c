@@ -7,6 +7,7 @@
 
 static CjGame g;
 extern char plat_null_sounds[16][16]; /* the last sounds started, newest first (null platform) */
+static int heard(const char *name) { int j, h = 0; for (j = 0; j < 16; j++) h |= strcmp(plat_null_sounds[j], name) == 0; return h; }
 static CjRawInput none;
 
 /* one frame with keys held, then one without: a key press */
@@ -117,14 +118,20 @@ int main(void) {
         game_goto(&g, "L10");
         g.world.player.x = g.world.player.px = 300; /* in his way (at the far left, under his fork, he would be safe) */
         while (g.state == CJ_GS_PLAY && g.world.t < 10) run(0.1);
-        CHECK(g.state == CJ_GS_DYING && g.save.deaths == d0 + 2);
-        run(1.5);
-        CHECK(strcmp(g.level_id, "L9") == 0);
+        CHECK(g.state == CJ_GS_DYING && g.save.deaths == d0 + 2 && g.dx.kind == DX_IMPALE); /* skewered and eaten */
+        run(2.2);
+        CHECK(g.state == CJ_GS_DYING && strcmp(g.level_id, "L10") == 0);
+        run(2.6);
+        CHECK(strcmp(g.level_id, "L9") == 0 && g.dx.kind == DX_NONE);
         game_goto(&g, "L2");
         g.world.player.x = g.world.player.px = 584;
         run(0.05);
         CHECK(g.world.alarm && g.count == 10 && g.world.has_bunker);
-        run(11.5); /* 10 s, the blast, then the level again */
+        run(10.1);
+        CHECK(g.state == CJ_GS_DYING && g.dx.kind == DX_NUKE && heard("nuke")); /* the blast */
+        run(2.5);
+        CHECK(g.state == CJ_GS_DYING && strcmp(g.level_id, "L2") == 0);
+        run(1.2); /* then the level again */
         CHECK(g.save.deaths == d0 + 3 && strcmp(g.level_id, "L2") == 0 && !g.world.alarm);
     }
 

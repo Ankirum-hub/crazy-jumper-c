@@ -17,8 +17,9 @@ typedef uint32_t CjColor;
 typedef struct { float x, y, w, h; } CjRect;
 
 /* CJ_BLEND_ATOP (triangles, inside a layer): paints only over what the layer already holds and keeps its
- * opacity (canvas "source-atop"), to tint a figure drawn there. */
-enum { CJ_FLIP_X = 1, CJ_FLIP_Y = 2, CJ_BLEND_ADD = 4, CJ_BLEND_ATOP = 8 };
+ * opacity (canvas "source-atop"), to tint a figure drawn there. CJ_BLEND_MUL (triangles): multiplies what is
+ * already drawn by the colour (canvas "multiply" with an opaque colour). */
+enum { CJ_FLIP_X = 1, CJ_FLIP_Y = 2, CJ_BLEND_ADD = 4, CJ_BLEND_ATOP = 8, CJ_BLEND_MUL = 16 };
 
 typedef struct { float x, y; CjColor color; float u, v; } CjVertex;
 

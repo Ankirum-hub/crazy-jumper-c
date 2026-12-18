@@ -1018,6 +1018,403 @@ static void draw_behead(const CjDx *d, const CjWorld *w, double T) {
     }
 }
 
+/* ---------- level 10: skewered on the boss's fork and eaten ---------- */
+
+#define I_AIM 0.16
+#define I_STAB 0.3
+#define I_LIFT 0.85
+#define I_EAT0 1.3
+#define I_EAT1 1.7
+#define I_SLURP 1.95
+#define I_GULP 2.85
+#define I_BURP 3.25
+#define I_END 4.3
+#define SKEWER 52.0
+enum { O_STRUCK = 1, O_LAUGH = 2, O_OPEN = 4, O_CHOMP = 8, O_GULP = 16, O_BURP = 32, O_LAUGH2 = 64 };
+
+static double ease_in_out(double k) { return k < 0.5 ? 2 * k * k : 1 - (2 - 2 * k) * (2 - 2 * k) / 2; }
+static double lerp_ang(double a, double b, double k) {
+    double d = fmod(b - a, CJ_TAU);
+    if (d > CJ_PI) d -= CJ_TAU;
+    if (d < -CJ_PI) d += CJ_TAU;
+    return a + d * k;
+}
+static int once(CjDx *d, unsigned bit) { if (d->once & bit) return 0; d->once |= bit; return 1; }
+
+static void start_impale(CjDx *d, CjWorld *w, CjFx *fx, CjPlayer *p) {
+    const CjBoss *B = &w->boss;
+    double cx = p->x + p->w / 2, cy = p->y + p->h / 2, dx, dy, dist, ux, uy, L, a, back;
+    d->kind = DX_IMPALE; d->to_l9 = 1;
+    d->bx = B->x; d->by = B->y; d->walk = B->dist / 44 * CJ_PI;
+    d->fb = -fabs(sin(d->walk)) * 2.4 + sin(d->walk * 2) * 1.2;
+    d->p0 = boss_pose(B); d->cx = cx; d->cy = cy;
+    /* aim from the shoulder at his middle: the tines' middle has to end up there (arm length kept sane) */
+    dx = cx - B->x - 76; dy = cy - B->y - d->fb - 104; dist = hypot(dx, dy);
+    if (dist == 0) dist = 1;
+    ux = dx / dist; uy = dy / dist;
+    L = fmax(10, fmin(95, dist - SKEWER)); a = atan2(-uy, -ux); back = fmax(4, L - 26);
+    d->aim = d->p0; d->aim.a = a; d->aim.fx = 76 + ux * back; d->aim.fy = 104 + uy * back;
+    d->stab = d->aim; d->stab.fx = 76 + ux * L; d->stab.fy = 104 + uy * L;
+    sfx_play("swoosh"); rumble(d, 0.3f, 0.2f, 120);
+    text(fx, "!", cx + 2, p->y - 10, -50, 3, 0.7, 26, 0xff3b3bff);
+}
+
+static void impale_pose(const CjDx *d, CjBossPose *P) {
+    static const CjBossPose UP = {CJ_PI / 2, 26, 34, 0, 0, 0, 0};
+    double t = d->t, ea = 2.55;
+    CjBossPose EAT = {0}, REST = {0, 70, 116, 0, 0, 0, 0};
+    const CjBossPose *A = &UP, *B = &UP;
+    double k = 0;
+    EAT.a = ea; EAT.fx = 83 + cos(ea) * SKEWER; EAT.fy = 74 + 4 + sin(ea) * SKEWER;
+    memset(P, 0, sizeof *P);
+    if (t < I_AIM) { A = &d->p0; B = &d->aim; k = smooth(0, I_AIM, t); }
+    else if (t < I_STAB) { double u = 1 - (t - I_AIM) / (I_STAB - I_AIM); A = &d->aim; B = &d->stab; k = 1 - u * u * u; }
+    else if (t < I_LIFT) { A = &d->stab; B = &UP; k = smooth(I_STAB, I_LIFT, t); }
+    else if (t < I_EAT0) k = 0; /* holds the catch up high and shakes it */
+    else if (t < I_EAT1) { B = &EAT; k = ease_in_out(smooth(I_EAT0, I_EAT1, t)); } /* to his mouth */
+    else { A = &EAT; B = &REST; k = ease_in_out(smooth(I_SLURP, I_SLURP + 0.5, t)); } /* the empty fork back down */
+    P->a = lerp_ang(A->a, B->a, k); P->fx = A->fx + (B->fx - A->fx) * k; P->fy = A->fy + (B->fy - A->fy) * k;
+    if (t >= I_LIFT && t < I_EAT0) {
+        double e = t - I_LIFT;
+        P->a += 0.1 * sin(e * 15) * exp(-e * 2.5); P->fy += 3.5 * sin(e * 9) * exp(-e * 1.2);
+    }
+    P->roar = t < I_STAB ? 0.35 * smooth(0, I_STAB, t) : fmin(1, (t - I_STAB) * 5) * (0.8 + 0.2 * sin(t * 30));
+    if (t >= I_EAT0) { /* jaws wide for him, then shut on him and chewing, cheeks full; the gulp; the burp */
+        P->roar = t < I_SLURP - 0.05 ? 1 : t < I_GULP ? 0.22 * fabs(sin((t - I_SLURP) * 11)) : t < I_BURP ? 0
+                : t < I_BURP + 0.45 ? 0.85 : t < I_END - 0.6 ? 0.55 + 0.25 * sin(t * 34) : 0;
+        P->full = t < I_SLURP - 0.1 ? 0 : t < I_GULP ? fmin(1, (t - I_SLURP + 0.1) * 6) : fmax(0, 1 - (t - I_GULP) * 5);
+        P->chew = t > I_SLURP && t < I_GULP ? sin((t - I_SLURP) * 11) : 0;
+    }
+    if (t > I_STAB && t < I_LIFT) P->lift = -4 * sin((t - I_STAB) / (I_LIFT - I_STAB) * CJ_PI);
+}
+/* where the explorer sits on the tines, and the boss's mouth, in the world */
+static void skewer_at(const CjDx *d, const CjBossPose *P, double *x, double *y) {
+    *x = d->bx + P->fx - cos(P->a) * SKEWER; *y = d->by + P->fy + d->fb - sin(P->a) * SKEWER;
+}
+static void boss_mouth(const CjDx *d, double *x, double *y) {
+    CjBossPose P;
+    impale_pose(d, &P);
+    *x = d->bx + 83; *y = d->by + 74 - fabs(sin(d->walk)) * 2.4 + P.lift;
+}
+
+int dx_boss(const CjDx *d, CjBossPose *P, double *bx, double *by, double *walk) {
+    if (!d || d->kind != DX_IMPALE) return 0;
+    impale_pose(d, P);
+    *bx = d->bx; *by = d->by; *walk = d->walk;
+    return 1;
+}
+
+static void update_impale(CjDx *d, CjFx *fx, double t0) {
+    double t = d->t, mx, my;
+    int i;
+    boss_mouth(d, &mx, &my);
+    if (t >= I_STAB && once(d, O_STRUCK)) {
+        static const CjColor C[] = {0xffffffff, 0xfff2b0ff, 0xffd23fff};
+        CjBossPose P;
+        double sx, sy;
+        CjParticle *q;
+        impale_pose(d, &P); skewer_at(d, &P, &sx, &sy);
+        sfx_play("stab"); rumble(d, 1, 0.8f, 280); d->shake = 6;
+        fx_sparks(fx, sx, sy, 16, C, 3, 230, 0.4);
+        if ((q = fx_spawn(fx, FX_RING, sx, sy)) != NULL) { q->size = 42; q->life = 0.35; q->color = 0xffffffff; }
+    }
+    if (t >= I_STAB + 0.2 && once(d, O_LAUGH)) sfx_play("evil");
+    if (t >= I_EAT0 && once(d, O_OPEN)) sfx_play("growl");
+    if (t >= I_SLURP - 0.12 && once(d, O_CHOMP)) { /* off the tines and in */
+        sfx_play("chomp"); rumble(d, 0.7f, 0.5f, 200); d->shake = fmax(d->shake, 4);
+        text(fx, "CHOMP!", mx - 30, my - 40, -50, 1.5, 0.9, 22, 0xffffffff);
+    }
+    if (t > I_SLURP && t < I_GULP && floor(t / 0.29) != floor(t0 / 0.29)) { /* munching: crumbs fly */
+        static const CjColor C[] = {0xe8b98aff, 0xc47b43ff, 0x3a5ea8ff, 0xf2bd92ff};
+        sfx_play("bite");
+        for (i = 0; i < 4; i++) {
+            CjParticle *q = part(fx, FX_PIECE, mx + (R() - 0.5) * 20, my + 4, (R() - 0.7) * 120, -60 - R() * 90, 0.6, 0.8, 2 + R() * 2, C[i]);
+            if (q) { q->g = 600; q->vr = (R() - 0.5) * 20; }
+        }
+    }
+    if (t >= I_GULP && once(d, O_GULP)) { sfx_play("gulp"); text(fx, "GULP!", mx - 26, my - 30, -40, 1.4, 0.5, 22, 0xffffffff); }
+    if (t >= I_BURP && once(d, O_BURP)) { /* and back out comes his hat */
+        CjParticle *q;
+        sfx_play("burp"); d->shake = fmax(d->shake, 3);
+        text(fx, "BURP!", mx - 34, my - 24, -35, 1.2, 1.1, 24, 0xffd23fff);
+        if ((q = part(fx, FX_HAT, mx - 10, my + 2, -150, -220, 0.4, 2.6, 1, 0xffffffff)) != NULL) { q->g = 620; q->vr = -9; q->flip = -1; q->floor = 461; }
+        for (i = 0; i < 6; i++) smoke(fx, mx - 8, my + 2, -60 - R() * 60, -20 + R() * 30, 1.5, 0.7, 3 + R() * 2, 0xc8beaaff, 0.4);
+    }
+    if (t >= I_BURP + 0.4 && once(d, O_LAUGH2)) sfx_play("evil");
+    d->at_x = mx; d->at_y = my;
+}
+
+static void draw_impale(const CjDx *d, double T) {
+    CjExplorerPose o = dx_pose(d, T);
+    CjBossPose P;
+    double sx, sy, k, x, y, rot, sc = 1;
+    if (d->t < I_STAB) { /* frozen with fright while the fork comes */
+        o.t = T * 3;
+        draw_explorer(d->cx + sin(T * 57) * 0.4, d->cy + 14, &o);
+        return;
+    }
+    if (d->t >= I_SLURP) return; /* eaten */
+    impale_pose(d, &P); skewer_at(d, &P, &sx, &sy);
+    k = smooth(I_STAB, I_STAB + 0.06, d->t);
+    x = d->cx + (sx - d->cx) * k; y = d->cy + (sy - d->cy) * k; rot = P.a;
+    if (d->t > I_SLURP - 0.22) { /* slurped off the tines into his mouth, legs kicking */
+        double u = smooth(I_SLURP - 0.22, I_SLURP, d->t), mx, my;
+        boss_mouth(d, &mx, &my);
+        x += (mx - x) * u; y += (my - y) * u; sc = 1 - 0.85 * u; rot += u * 2.2;
+    }
+    /* the body across the tines, limbs hanging; the tips of the tines poke out on the far side */
+    o.facing = -1; o.pose = sc < 1 ? POSE_PANIC : POSE_LIMP; o.hang = rot; o.phase = T * 22; o.t = T;
+    if (layer_begin(&o)) { plat_layer_end(); layer_draw(x - 32 * sc, y - 48 * sc, sc, sc, rot, 32, 48, 1); }
+    if (sc == 1) {
+        spr_draw_ex(spr("death", "fork_tips"), d->bx + P.fx, d->by + P.fy + d->fb, P.a, 1, 1, 0xffffffff, 0);
+        if (d->t > I_LIFT - 0.2) dizzy(x - cos(rot) + 11.2 * sin(rot), y - sin(rot) - 11.2 * cos(rot) - 9, T); /* seeing stars */
+    }
+}
+
+/* ---------- level 2: the atomic blast at the end of the countdown ---------- */
+
+#define N_XRAY 0.7
+#define N_COLLAPSE 1.75
+#define N_END 2.8
+
+static void start_nuke(CjDx *d, CjWorld *w, CjFx *fx, CjPlayer *p) {
+    double vy0 = 330, gh = 520, air = 2 * vy0 / gh;
+    int i;
+    d->kind = DX_NUKE;
+    d->x = p->x + p->w / 2; d->y = fmin(p->y + p->h, WH + 40);
+    d->ox = 300; d->gy = 476;
+    (void)w;
+    sfx_stop_alarm(); sfx_play("nuke"); rumble(d, 1, 1, 1300); d->shake = 11;
+    /* the hat shoots straight up, does two turns and lands back on the skull */
+    d->nhat.x = d->x + 1.2 * d->facing; d->nhat.y0 = d->nhat.y = d->y - 27; d->nhat.vy = -vy0; d->nhat.g = gh;
+    d->nhat.vr = -d->facing * 2 * CJ_TAU / air;
+    for (i = 0; i < 22; i++)
+        part(fx, FX_DUST, d->ox + (R() - 0.5) * 200, 466, (R() < 0.5 ? -1 : 1) * (200 + R() * 260), -R() * 40, 2, 0.7 + R() * 0.4, 4 + R() * 4, 0xffd6aaff);
+}
+
+static void update_nuke(CjDx *d, CjWorld *w, CjFx *fx, double dt) {
+    CjPlayer *p = &w->player;
+    double t = d->t;
+    CjParticle *q;
+    if (!d->collapsed) { /* caught mid-jump: the body still comes down */
+        CjPlayInput none;
+        double ny;
+        memset(&none, 0, sizeof none);
+        d->acc += dt;
+        while (d->acc >= CJ_DT) { d->acc -= CJ_DT; world_step_player(w, p, &none, CJ_DT); }
+        ny = fmin(p->y + p->h, WH + 40);
+        if (!d->nhat.on) d->nhat.y0 += ny - d->y;
+        d->x = p->x + p->w / 2; d->y = ny;
+        d->nhat.x = d->x + 1.2 * d->facing;
+    }
+    if (t < 1.6) d->shake = fmax(d->shake, 3.2 * (1 - t / 1.6));
+    /* shock wave raising dust along the floor, embers and falling ash */
+    if (t < 0.6 && R() < dt * 70) {
+        double x = d->ox + (R() < 0.5 ? -1 : 1) * t * 900;
+        if (x > 16 && x < 624) part(fx, FX_DUST, x, 463, (x > d->ox ? 1 : -1) * 120, -30 - R() * 40, 3, 0.6, 3 + R() * 3, 0xffe1beff);
+    }
+    if (t > 0.25 && t < 2.6 && R() < dt * 28 && (q = part(fx, FX_SPARK, R() * 640, 470, (R() - 0.5) * 30, -50 - R() * 90, 0.4, 1.4 + R(), 0.9 + R() * 1.3, R() < 0.5 ? 0xffb347ff : 0xff6a2aff)) != NULL)
+        q->g = -10;
+    if (t > 0.6 && R() < dt * 22) part(fx, FX_DOT, R() * 640, -4, 10 + R() * 20, 30 + R() * 30, 0, 3, 0.8 + R() * 0.9, 0x5a504ee6);
+    /* the skeleton's skull smokes */
+    if (t > N_XRAY && !d->collapsed && (d->smoke -= dt) <= 0) {
+        d->smoke = 0.07;
+        smoke(fx, d->x + d->facing * (1 + R() * 3), d->y - 30, (R() - 0.5) * 10, -26 - R() * 16, 0.6, 0.9, 2.2 + R() * 1.6, 0x4a3f3cff, 0.5);
+    }
+    if (!d->nhat.on && !d->collapsed) {
+        d->nhat.vy += d->nhat.g * dt; d->nhat.y += d->nhat.vy * dt; d->nhat.rot += d->nhat.vr * dt;
+        if (d->nhat.vy > 0 && d->nhat.y >= d->nhat.y0) { d->nhat.y = d->nhat.y0; d->nhat.on = 1; d->nhat.rot = 0; d->nhat.squash = 1; sfx_play("bonk"); }
+    }
+    if (d->nhat.on) d->nhat.squash = fmax(0, d->nhat.squash - dt * 5);
+    if (!d->collapsed && t >= N_COLLAPSE) {
+        d->collapsed = 1; sfx_play("bones"); rumble(d, 0.3f, 0.15f, 160);
+        bone(d, fx, "bone", -3.2, -7.5, 1.3); bone(d, fx, "bone", 2.6, -7.5, 1.3); bone(d, fx, "bone", -4, -13, 1.3); bone(d, fx, "bone", 4.2, -13, 1.3);
+        bone(d, fx, "pelvis", 0, -7.6, 1.8); bone(d, fx, "ribs", 0, -12.8, 3); bone(d, fx, "skull", 2.4, -24, 5.6);
+        bone(d, fx, "hat", 0, -27 + (d->nhat.y - d->nhat.y0), 2.6);
+        fx_dust(fx, d->x, d->y, 10, 26, CJ_RGBA(240, 225, 205, 255));
+    }
+    d->at_x = d->x; d->at_y = d->y - 12;
+}
+
+double dx_sign_shake(const CjDx *d) {
+    return d && d->kind == DX_NUKE && d->t < 1.4 ? 1 - d->t / 1.4 : 0;
+}
+
+/* the mushroom cloud (makeMushroom, drawMushroom): its billows from rng(4242) */
+typedef struct { int ring; double a, r, s, ph, dx, dy; } Billow;
+static const CjColor HOT[3] = {0xfffbe4ff, 0xffc860ff, 0xe66020ff}, SMOKE_C[3] = {0xd6c0aaff, 0x947664ff, 0x543e36ff};
+static CjColor mixh(CjColor smoke_c, CjColor hot, double k) { return col_mix(smoke_c, hot, k); }
+
+typedef struct { double x0, x1; CjColor c[4]; } HGrad;
+static CjColor hgrad(double x, double y, const void *u) {
+    static const double ST[4] = {0, 0.36, 0.7, 1};
+    const HGrad *g = (const HGrad *)u;
+    (void)y;
+    return grad_at(ST, g->c, 4, fmax(0, fmin(1, (x - g->x0) / (g->x1 - g->x0))));
+}
+typedef struct { double y0, y1; CjColor c0, c1; } VGrad;
+static CjColor vgrad(double x, double y, const void *u) {
+    const VGrad *g = (const VGrad *)u;
+    (void)x;
+    return col_mix(g->c0, g->c1, fmax(0, fmin(1, (y - g->y0) / (g->y1 - g->y0))));
+}
+
+/* the stem as rows of points (L: left edge, R: right), filled across in columns with a shade */
+static void stem_fill(const double *L, const double *Rt, int rows, CjShade col, const void *u, int flags) {
+    enum { COLS = 6 };
+    CjVertex v[19 * (COLS + 1)];
+    int idx[18 * COLS * 6], i, j, m = 0;
+    for (i = 0; i < rows; i++)
+        for (j = 0; j <= COLS; j++) {
+            double k = (double)j / COLS, x = L[i * 2] + (Rt[i * 2] - L[i * 2]) * k, y = L[i * 2 + 1];
+            CjVertex *q = &v[i * (COLS + 1) + j];
+            q->x = (float)x; q->y = (float)y; q->color = col(x, y, u); q->u = q->v = 0;
+        }
+    for (i = 0; i + 1 < rows; i++)
+        for (j = 0; j < COLS; j++) {
+            int a = i * (COLS + 1) + j, b = a + COLS + 1;
+            idx[m++] = a; idx[m++] = a + 1; idx[m++] = b;
+            idx[m++] = a + 1; idx[m++] = b + 1; idx[m++] = b;
+        }
+    plat_draw_triangles(-1, v, rows * (COLS + 1), idx, m, flags);
+}
+
+void dx_draw_back(const CjDx *d, double T) {
+    static Billow cap[37], stem_b[18], skirt[16];
+    static int made = 0;
+    double t, grow, capY, R0, cool, sw, top, H, L[19 * 2], Rt[19 * 2], outline[40 * 2];
+    struct { double x, y, r, ph, k; } c[37];
+    struct { double x, y, rx, ry; } sk[16];
+    int i, j, n = 0;
+    (void)T;
+    if (!d || d->kind != DX_NUKE) return;
+    if (!made) {
+        CjRng r;
+        rng_seed(&r, 4242);
+        for (i = 0; i < 24; i++) { Billow *b = &cap[i]; b->ring = 1; b->a = i / 24.0 * CJ_TAU + rng_next(&r) * 0.2; b->r = 0.8 + rng_next(&r) * 0.3; b->s = 0.3 + rng_next(&r) * 0.14; b->ph = rng_next(&r) * CJ_TAU; }
+        for (i = 24; i < 37; i++) { Billow *b = &cap[i]; b->ring = 0; b->dx = (rng_next(&r) - 0.5) * 1.25; b->dy = -0.15 - rng_next(&r) * 0.5; b->s = 0.34 + rng_next(&r) * 0.18; b->ph = rng_next(&r) * CJ_TAU; }
+        for (i = 0; i < 18; i++) { Billow *b = &stem_b[i]; b->r = i / 17.0; b->dx = (rng_next(&r) - 0.5) * 0.6; b->s = 0.75 + rng_next(&r) * 0.4; b->ph = rng_next(&r) * CJ_TAU; }
+        for (i = 0; i < 16; i++) { Billow *b = &skirt[i]; b->dx = (rng_next(&r) - 0.5) * 2; b->s = 0.55 + rng_next(&r) * 0.6; b->ph = rng_next(&r) * CJ_TAU; }
+        made = 1;
+    }
+    t = d->t;
+    grow = 1 - pow(1 - fmin(1, t / 2.4), 3);
+    capY = d->gy - 30 - 270 * grow; R0 = 26 + 76 * pow(fmin(1, t / 1.5), 0.6);
+    cool = smooth(0.35, 1.3, t);
+#define HEAT(k) fmax(0, fmin(1, 1.3 - t / 1.25 - (k) * 0.35))
+    glow(d->ox, capY, R0 * 2.6, 0xffaa5aff, fmax(0.14, 0.75 - t * 0.35), 1);
+    glow(d->ox, d->gy - 10, 170, 0xff8c3cff, fmax(0.12, 0.65 - t * 0.3), 1);
+    for (i = 0; i < 16; i++) {
+        double r = (12 + 24 * grow) * skirt[i].s;
+        sk[i].x = d->ox + skirt[i].dx * (40 + 120 * grow); sk[i].y = d->gy - r * 0.3; sk[i].rx = r * 1.45; sk[i].ry = r * 0.66;
+    }
+    sw = 9 + 11 * grow; top = capY + R0 * 0.2; H = d->gy - top;
+    for (i = 0; i <= 18; i++) {
+        double k = i / 18.0, wd = sw * (1 - 0.32 * sin(k * CJ_PI)) * (1 + 3 * fmax(0, 0.18 - k)), wob = sin(t * 2.2 + k * 6.5) * 2.2;
+        L[i * 2] = d->ox + wob - wd; L[i * 2 + 1] = d->gy - H * k;
+        Rt[i * 2] = d->ox + wob + wd; Rt[i * 2 + 1] = d->gy - H * k;
+    }
+    for (i = 0; i < 37; i++) {
+        const Billow *b = &cap[i];
+        if (b->ring) { double a = b->a + t * 0.5; c[i].x = d->ox + cos(a) * R0 * b->r; c[i].y = capY + sin(a) * R0 * 0.3 * b->r + R0 * 0.1; c[i].k = 0.55 + 0.45 * sin(a); }
+        else { c[i].x = d->ox + b->dx * R0 * 0.9; c[i].y = capY + b->dy * R0; c[i].k = fmax(0, 0.2 + b->dy * 0.4); }
+        c[i].r = R0 * b->s * (1 + 0.05 * sin(t * 3 + b->ph)); c[i].ph = b->ph;
+    }
+    for (i = 1; i < 37; i++) /* back to front, by height */
+        for (j = i; j > 0 && c[j - 1].y > c[j].y; j--) { double tmp[sizeof c[0] / sizeof(double)]; memcpy(tmp, &c[j], sizeof c[0]); memcpy(&c[j], &c[j - 1], sizeof c[0]); memcpy(&c[j - 1], tmp, sizeof c[0]); }
+    if (cool > 0) { /* a cartoon outline around the whole silhouette once it has cooled into smoke */
+        CjColor ol = col_alpha(0x3a241cff, 0.9 * cool);
+        for (i = 0; i <= 18; i++) { outline[n * 2] = L[i * 2]; outline[n * 2 + 1] = L[i * 2 + 1]; n++; }
+        for (i = 18; i >= 0; i--) { outline[n * 2] = Rt[i * 2]; outline[n * 2 + 1] = Rt[i * 2 + 1]; n++; }
+        outline[n * 2] = outline[0]; outline[n * 2 + 1] = outline[1]; n++;
+        draw_polyline(outline, n, 4, ol, 0);
+        for (i = 0; i < 16; i++) draw_ellipse(sk[i].x, sk[i].y, sk[i].rx + 2, sk[i].ry + 2, ol, 0);
+        for (i = 0; i < 37; i++) draw_ellipse(c[i].x, c[i].y, c[i].r + 2, c[i].r + 2, ol, 0);
+    }
+    {
+        double hs = HEAT(0.45);
+        HGrad g;
+        VGrad cg;
+        g.x0 = d->ox - sw * 1.3; g.x1 = d->ox + sw * 1.3;
+        g.c[0] = mixh(SMOKE_C[2], HOT[2], hs); g.c[1] = mixh(SMOKE_C[0], HOT[0], hs); g.c[2] = mixh(SMOKE_C[1], HOT[1], hs); g.c[3] = g.c[0];
+        stem_fill(L, Rt, 19, hgrad, &g, 0);
+        /* hot core still glowing at the foot of the stem */
+        cg.y0 = d->gy; cg.y1 = d->gy - H * 0.5;
+        cg.c0 = col_alpha(0xffaa46ff, 0.55 * (1 - cool * 0.6)); cg.c1 = 0xff782800;
+        stem_fill(L, Rt, 19, vgrad, &cg, CJ_BLEND_ADD);
+    }
+    if (t > 0.5) { /* condensation collar around the stem */
+        double ca = fmin(1, (t - 0.5) * 2.5) * fmax(0, 1 - (t - 1.6) * 1.2), cy = d->gy - H * 0.55, cw = sw * 2.6;
+        if (ca > 0) {
+            draw_ellipse_line(d->ox, cy, cw, cw * 0.2, 3.2, col_alpha(0xfaf4e8ff, 0.8 * ca));
+            draw_ellipse_line(d->ox, cy - 1.2, cw * 0.9, cw * 0.16, 1.2, col_alpha(0xffffffff, 0.5 * ca));
+        }
+    }
+    for (i = 0; i < 16; i++) {
+        VGrad g;
+        double hk = HEAT(0.85);
+        g.y0 = sk[i].y - sk[i].ry; g.y1 = sk[i].y + sk[i].ry; g.c0 = mixh(SMOKE_C[0], HOT[0], hk); g.c1 = mixh(SMOKE_C[2], HOT[2], hk);
+        draw_ellipse_shaded(sk[i].x, sk[i].y, sk[i].rx, sk[i].ry, vgrad, &g, 0);
+    }
+    for (i = 0; i < 37; i++) { /* one billow: lit from the top left; the underside darkens its rim */
+        double x = c[i].x, y = c[i].y, r = c[i].r, heat = HEAT(c[i].k);
+        CjRadial g;
+        memset(&g, 0, sizeof g);
+        g.x0 = x - r * 0.32; g.y0 = y - r * 0.42; g.r0 = r * 0.05; g.x1 = x; g.y1 = y; g.r1 = r;
+        g.n = 3; g.stop[1] = 0.62; g.stop[2] = 1;
+        g.col[0] = mixh(SMOKE_C[0], HOT[0], heat); g.col[1] = mixh(SMOKE_C[1], HOT[1], heat);
+        g.col[2] = mixh(col_mix(SMOKE_C[1], SMOKE_C[2], 0.12 + 0.88 * c[i].k), HOT[2], heat);
+        draw_ellipse_shaded(x, y, r, r, radial_at, &g, 0);
+    }
+    /* fire light on the underside of the cap */
+    spr_draw_ex(spr("objects", "glow"), d->ox, capY + R0 * 0.32, 0, R0 * 1.05 / 32, R0 * 1.05 * 0.26 / 32, col_alpha(0xff8c32ff, 0.45 * (1 - cool * 0.5)), CJ_BLEND_ADD);
+#undef HEAT
+}
+
+static void draw_nuke(const CjDx *d) {
+    double t = d->t;
+    if (t < 0.9) { /* the shock ring */
+        double k = t / 0.9, r = 20 + 760 * ease_in_out(k);
+        draw_ellipse_line(d->ox, d->gy - 20, r, r * 0.72, 2 + 12 * (1 - k), col_alpha(0xfffaebff, 0.75 * (1 - k)));
+    }
+    { /* everything turns orange (multiply) */
+        double a = fmin(0.62, t * 3) * (t > 2.2 ? fmax(0.55, 1 - (t - 2.2) * 0.4) : 1);
+        CjColor c = CJ_RGBA(255, (int)(255 * (1 - a + a * 0x9a / 255.0)), (int)(255 * (1 - a + a * 0x55 / 255.0)), 255);
+        draw_vgrad(-20, -20, 680, 520, c, c, CJ_BLEND_MUL);
+    }
+    if (t >= N_XRAY && !d->collapsed) {
+        char name[8];
+        snprintf(name, sizeof name, "skel%d", (int)lround(clamp01((t - 0.95) / 0.25) * (JAWS - 1)));
+        spr_draw_ex(spr("death", name), d->x, d->y + 0.5, 0, d->facing, 1, 0xffffffff, 0);
+    }
+    if (!d->collapsed) {
+        double sq = d->nhat.squash;
+        spr_draw_ex(spr("explorer", "hat_safari"), d->nhat.x, d->nhat.y + 0.5, d->nhat.rot, d->facing * (1 + 0.2 * sq), 1 - 0.25 * sq, 0xffffffff, 0);
+    }
+}
+
+void dx_draw_top(const CjDx *d, double T) {
+    double t, a;
+    (void)T;
+    if (!d || d->kind != DX_NUKE) return;
+    t = d->t;
+    a = t < 0.12 ? 1 : pow(fmax(0, 1 - (t - 0.12) / 0.85), 1.6);
+    if (a > 0) draw_rect(-20, -20, 680, 520, col_alpha(0xfffdf0ff, a));
+    if (t < N_XRAY) {
+        CjExplorerPose o = dx_pose(d, T);
+        o.no_hat = 1;
+        if (t < 0.2 || (int)floor(t / 0.07) % 2 == 0) { /* x-ray: his silhouette dark blue, the bones glowing through */
+            if (layer_begin(&o)) {
+                layer_tint(0x0e1d4fff);
+                plat_layer_end();
+                glow(d->x, d->y + 0.5 - 15, 30, 0x78dcffff, 0.55, 1);
+                layer_draw(d->x - 32, d->y + 0.5 - 60, 1, 1, 0, 0, 0, 0.93);
+            }
+            spr_draw_ex(spr("death", "skel_xray"), d->x, d->y + 0.5, 0, d->facing, 1, 0xffffffff, 0);
+        } else draw_explorer(d->x, d->y + 0.5, &o);
+    }
+}
+
 /* ---------- the scene ---------- */
 
 int dx_start(CjDx *d, CjWorld *w, CjFx *fx, const CjEvent *e, int rumble_on) {
@@ -1036,6 +1433,8 @@ int dx_start(CjDx *d, CjWorld *w, CjFx *fx, const CjEvent *e, int rumble_on) {
     case CJ_DIE_STAKES: start_stakes(d, w, fx, p, e); break;
     case CJ_DIE_SPIKE: start_spike(d, w, fx, p, e->who); break;
     case CJ_DIE_SPEAR: start_behead(d, w, fx, p); break;
+    case CJ_DIE_BOSS: start_impale(d, w, fx, p); break;
+    case CJ_DIE_NUKE: start_nuke(d, w, fx, p); break;
     default: break;
     }
     if (d->kind != DX_NONE) p->dead = 1;
@@ -1055,6 +1454,8 @@ int dx_update(CjDx *d, CjWorld *w, CjFx *fx, double dt) {
     case DX_STAKES: update_stakes(d, fx, dt); end = STAKES_END; break;
     case DX_SPIKE: update_spike(d, fx, dt); end = SPIKE_END; break;
     case DX_BEHEAD: update_behead(d, w, fx, dt); end = BEHEAD_END; break;
+    case DX_IMPALE: update_impale(d, fx, t0); end = I_END; break;
+    case DX_NUKE: update_nuke(d, w, fx, dt); end = N_END; break;
     default: break;
     }
     if (d->t >= end) { d->done = 1; return 1; }
@@ -1071,6 +1472,8 @@ void dx_draw(const CjDx *d, const CjWorld *w, double t) {
     case DX_STAKES: draw_stakes(d, t); break;
     case DX_SPIKE: draw_spike(d, w, t); break;
     case DX_BEHEAD: draw_behead(d, w, t); break;
+    case DX_IMPALE: draw_impale(d, t); break;
+    case DX_NUKE: draw_nuke(d); break;
     default: break;
     }
 }

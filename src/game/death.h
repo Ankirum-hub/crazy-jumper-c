@@ -7,7 +7,7 @@
 #include "fx.h"
 #include "world.h"
 
-typedef enum { DX_NONE, DX_MELT, DX_BURN, DX_SOUL, DX_DRAIN, DX_PIT, DX_STAKES, DX_SPIKE, DX_BEHEAD } CjDxKind;
+typedef enum { DX_NONE, DX_MELT, DX_BURN, DX_SOUL, DX_DRAIN, DX_PIT, DX_STAKES, DX_SPIKE, DX_BEHEAD, DX_IMPALE, DX_NUKE } CjDxKind;
 
 #define CJ_DX_STAKES 48
 
@@ -43,6 +43,14 @@ typedef struct CjDx {
     struct { double x, y, vx, vy, rot, vr, r, land_t; int ground, bounces; } head;
     int down;
     double down_t;
+    /* impale (level 10): the boss where he stood, his poses to aim and stab from, sounds already played */
+    double bx, by, fb, walk, cx, cy;
+    CjBossPose p0, aim, stab;
+    unsigned once;
+    int to_l9;                  /* then back to level 9, not this level again */
+    /* nuke (level 2): the blast's middle on the floor; the hat shot up and landing back on the skull */
+    double ox, gy;
+    struct { double x, y0, y, vy, g, rot, vr, squash; int on; } nhat;
     int has_hat;
     CjDxHat hat;
     int rumble;                 /* the player's vibration setting */
@@ -55,7 +63,14 @@ typedef struct CjDx {
 int  dx_start(CjDx *d, CjWorld *w, CjFx *fx, const CjEvent *e, int rumble);
 /* Returns 1 once, when the level should start again (closing the iris on at_x, at_y). */
 int  dx_update(CjDx *d, CjWorld *w, CjFx *fx, double dt);
-/* t: the scene's clock (game.t) */
+/* t: the scene's clock (game.t). dx_draw: between the world and the particles; dx_draw_back: behind the tiles
+   (without the shake); dx_draw_top: over the particles */
 void dx_draw(const CjDx *d, const CjWorld *w, double t);
+void dx_draw_back(const CjDx *d, double t);
+void dx_draw_top(const CjDx *d, double t);
+/* level 10: the boss's pose and place while he eats the explorer (returns 0, nothing changed, otherwise) */
+int  dx_boss(const CjDx *d, CjBossPose *P, double *bx, double *by, double *walk);
+/* level 2: how hard the blast shakes the signs and the bunker (0..1) */
+double dx_sign_shake(const CjDx *d);
 
 #endif

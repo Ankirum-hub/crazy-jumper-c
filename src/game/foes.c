@@ -1,4 +1,5 @@
 #include "foes.h"
+#include "death.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -40,14 +41,14 @@ void foes_draw_signs(const CjScene *s) {
     for (i = 0; i < s->w->nsigns; i++) {
         char name[40];
         snprintf(name, sizeof name, "%s_sign%d", s->id, i);
-        spr_draw(spr("foes", name), s->w->signs[i].x + 52, s->w->signs[i].y + 72, 0xffffffff);
+        spr_draw_ex(spr("foes", name), s->w->signs[i].x + 52, s->w->signs[i].y + 72, sin(s->t * 47) * 0.05 * dx_sign_shake(s->dx), 1, 1, 0xffffffff, 0);
     }
 }
 
 static void draw_bunker(const CjScene *s) {
     const CjWorld *w = s->w;
     double k = smooth(0, 0.5, w->alarm_t), top = w->bunker_y + 32 - 40 * k;
-    spr_draw(foe("bunker%d", (int)floor(k * BUNKER_FRAMES + 0.5)), w->bunker_x + 13, w->bunker_y + 32, 0xffffffff);
+    spr_draw_ex(foe("bunker%d", (int)floor(k * BUNKER_FRAMES + 0.5)), w->bunker_x + 13, w->bunker_y + 32, sin(s->t * 47) * 0.03 * dx_sign_shake(s->dx), 1, 1, 0xffffffff, 0);
     if (sin(s->t * 14) > 0 && k > 0.2) { /* its warning light blinks */
         double lx = w->bunker_x + 23, ly = top - 8;
         draw_ellipse(lx, ly, 1.9, 1.9, 0xff4a3aff, 0);
@@ -114,6 +115,27 @@ void draw_boss_ex(double bx, double by, double t, double walk, const CjBossPose 
     for (i = 0; i < 2; i++) { /* the candy eyes' red glow */
         double ex = (i ? 98.5 : 63.5) - 96, ey = 48 - 70;
         glow(bxf_x(&T, hx + ex * ca - ey * sa), bxf_y(&T, hy + ex * sa + ey * ca), 9 * sx, 0xff281eff, 0.8 * pulse * alpha, 1);
+    }
+    if (P->full > 0) { /* his cheeks stuffed, bulging in and out as he chews; the mouth again over them */
+        double fu = P->full, ch = P->chew * 1.6;
+        char name[24];
+        for (i = 0; i < 2; i++) { /* points of the head's frame: (px - 96, py - 70) about (hx, hy), turned by ang */
+            double d = i ? 1 : -1, cx = i ? 110 : 56, P_[8], ex, ey, rx = (10 + ch) * fu * sx, ry = (11 - ch * 0.5) * fu * sy;
+            double pts[8] = {cx + d * 2 * fu, 70 - ch * d * 0.6, cx - 3 * d, 64, cx, 68, cx + d * 2 * fu, 66};
+            int j;
+            CjRadial g = {0};
+            for (j = 0; j < 4; j++) {
+                ex = pts[j * 2] - 96; ey = pts[j * 2 + 1] - 70;
+                P_[j * 2] = bxf_x(&T, hx + ex * ca - ey * sa); P_[j * 2 + 1] = bxf_y(&T, hy + ex * sa + ey * ca);
+            }
+            g.x0 = P_[2]; g.y0 = P_[3]; g.r0 = 2 * sx; g.x1 = P_[4]; g.y1 = P_[5]; g.r1 = 16 * sx;
+            g.n = 2; g.stop[1] = 1; g.col[0] = col_alpha(0xf0b070ff, alpha); g.col[1] = col_alpha(0xb86a2cff, alpha);
+            draw_ellipse_shaded(P_[0], P_[1], rx, ry, radial_at, &g, 0);
+            draw_ellipse_line(P_[0], P_[1], rx, ry, 2.4 * sx, col_alpha(0x3a1a09ff, alpha));
+            draw_ellipse(P_[6], P_[7], 6 * fu * sx, 3.6 * fu * sy, col_alpha(0xff505066, alpha), 0);
+        }
+        snprintf(name, sizeof name, "boss_mouth%d", head);
+        boss_part(&T, spr("death", name), hx, hy, ang);
     }
     boss_arm(&T, bx + 76, by + 104 + P->lift + fb, bx + P->fx, by + P->fy + fb);
     boss_part(&T, spr("foes", "boss_fork"), bx + P->fx, by + P->fy + fb, P->a);
@@ -188,7 +210,9 @@ void foes_draw_mid(const CjScene *s) {
     if (s->fin->active) finale_draw_boss(s->fin, t);
     else if (w->has_boss) {
         CjBossPose P = boss_pose(&w->boss);
-        draw_boss(lerp(w->boss.px, w->boss.x, a), w->boss.y, t, w->boss.dist / 44 * CJ_PI, &P);
+        double bx = lerp(w->boss.px, w->boss.x, a), by = w->boss.y, walk = w->boss.dist / 44 * CJ_PI;
+        if (s->dx) dx_boss(s->dx, &P, &bx, &by, &walk); /* skewering and eating the explorer */
+        draw_boss(bx, by, t, walk, &P);
     }
     for (i = 0; i < w->nghosts; i++) {
         const CjGhost *g = &w->ghosts[i];
