@@ -175,7 +175,7 @@ int main(void) {
         }
     }
 
-    /* level 10's valve: the finale, the princess runs to him, the rescue, the ending's messages, the end screen */
+    /* level 10's valve: the finale, the princess runs to him, the rescue, then on to world 2 */
     game_goto(&g, "L10");
     g.world.player.x = g.world.player.px = 584;
     run(0.05);
@@ -184,11 +184,8 @@ int main(void) {
     CHECK(!g.world.has_boss && g.fin.freed);
     run(1.0);
     CHECK(g.state == CJ_GS_ENDING && g.fin.carry);
-    run(3.0);
-    CHECK(g.overlay == CJ_OV_DIALOG && g.npages == 4);
-    for (i = 0; i < 4; i++) press(CJ_K_ENTER);
-    run(1.0);
-    CHECK(g.screen == CJ_SC_END && strcmp(g.level_id, "end") == 0 && save_done(&g.save, "L10"));
+    run(4.0);
+    CHECK(strcmp(g.level_id, "D1") == 0 && g.world.cam.on && save_done(&g.save, "L10"));
 
     /* R restarts the level through a quick iris */
     game_goto(&g, "L3");

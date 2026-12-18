@@ -15,7 +15,7 @@
 #define DEATH_TIME 0.85   /* die() in game.js: the burst, then the level again (the special death scenes: step 4b) */
 #define EXIT_TIME 0.55    /* as onExit in game.js */
 
-static const char *LEVEL_ORDER[] = {"L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10"};
+static const char *LEVEL_ORDER[] = {"L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10", "D1", "D2"}; /* world 2: being ported */
 #define NLEVELS ((int)(sizeof LEVEL_ORDER / sizeof LEVEL_ORDER[0]))
 
 const char *game_next_level(const char *id) {
@@ -378,7 +378,7 @@ static void step(CjGame *g, double dt) {
             game_go(g, g->next_id, strcmp(g->next_id, g->level_id) == 0, 1, p->x + p->w / 2, p->y + p->h / 2);
         } else if (g->state == CJ_GS_ENDING) {
             finale_update(&g->fin, &g->world, &g->fx, dt);
-            if (finale_done(&g->fin) && g->overlay == CJ_OV_NONE && !g->iris.phase) menu_ending(g); /* world 2's story is not in the prototype */
+            if (finale_done(&g->fin) && g->overlay == CJ_OV_NONE && !g->iris.phase) game_go(g, "D1", 0, 0, 320, 300); /* on to world 2 (its kidnapping cutscene: later, as a speedrun skips it) */
         } else if (g->state == CJ_GS_EXITING && g->state_t >= EXIT_TIME && !g->iris.phase) {
             game_go(g, g->next_id, 0, 0, g->exit_x, g->exit_y);
             if (strcmp(g->next_id, "L4") == 0) menu_story_l4(g);
