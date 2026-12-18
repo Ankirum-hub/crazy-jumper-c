@@ -24,7 +24,7 @@ const { makeWorld, stepWorld, PHYS, grounded } = ctx.X;
 
 const DESERT = process.argv.includes('--desert'); /* world 2: the camera and the desert's foes */
 const HAZ = DESERT || process.argv.includes('--hazards');
-const LEVELS = DESERT ? ['D1'] : HAZ ? ['L2', 'L3', 'L5', 'L6', 'L7', 'L8', 'L9', 'L10', 'C1', 'C2'] : ['title', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'L8', 'L9', 'L10', 'C1', 'C2'];
+const LEVELS = DESERT ? ['D1', 'D2'] : HAZ ? ['L2', 'L3', 'L5', 'L6', 'L7', 'L8', 'L9', 'L10', 'C1', 'C2'] : ['title', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'L8', 'L9', 'L10', 'C1', 'C2'];
 const RUNS = DESERT ? 8 : 3, STEPS = HAZ ? 900 : 500;
 /* idle runs: next to level 2's red lever (the countdown and the blast), level 10's valve, under the cemetery's bat */
 const PLACED = DESERT ? [] : HAZ ? [['L2', 584, 436, 1300], ['L10', 584, 436, 50], ['C1', 300, 436, 900]] : [];
@@ -32,7 +32,7 @@ const BAT_STATES = { roost: 0, hover: 1, warn: 2, dive: 3, climb: 4 };
 const hazLine = w => 'h ' + [
   ...w.ghosts.flatMap(g => [g.x, g.y]), ...w.bats.flatMap(b => [b.x, b.y, BAT_STATES[b.state]]),
   ...w.bullets.flatMap(b => [b.x, b.vx]), ...(w.boss ? [w.boss.x, w.boss.tt] : []), w.alarm ? w.alarm.t : 0,
-  ...(w.cam ? [w.cam.x] : []), ...w.skels.map(s => s.x), ...w.rollers.flatMap(r => [r.x, r.ang])].map(f).join(' ');
+  ...(w.cam ? [w.cam.x] : []), ...w.skels.map(s => s.x), ...w.rollers.flatMap(r => [r.x, r.ang]), ...w.crocs.map(c => c.x), ...w.eagles.flatMap(e => [e.x, e.y])].map(f).join(' ');
 
 function lcg(seed) { let s = seed >>> 0; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); }
 const f = v => (Math.abs(v) < 5e-5 ? 0 : v).toFixed(4);

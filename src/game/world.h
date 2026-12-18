@@ -44,6 +44,12 @@
 #define ROLLER_HIT 16.0
 #define CACTUS_HW 5.0
 #define CACTUS_ARM 11.0
+#define CROC_SPEED 55.0
+#define CROC_HW 32.0
+#define CROC_BACK 8.0
+#define EAGLE_SPEED 100.0
+#define EAGLE_RX 15.0
+#define EAGLE_RY 8.0
 #define GHOST_AMP 16.0
 #define THRUST_GROWL 0.12
 #define THRUST_WIND 0.55
@@ -66,12 +72,15 @@
 #define CJ_MAX_ROLLERS 8
 #define CJ_MAX_CACTI 16
 #define CJ_MAX_DECOS 8
+#define CJ_MAX_CROCS 8
+#define CJ_MAX_EAGLES 8
 
 typedef struct {
     double x, y, w, h, vx, vy, px, py;
     int on_ground, facing;
     double coyote, buffer, grace, air;
     int dead;           /* set by the game layer when a death starts */
+    int ride;           /* world 2: the crocodile he stands on, or -1 */
 } CjPlayer;
 
 typedef struct { int left, right, jump_held, jump_pressed, down; } CjPlayInput;
@@ -105,6 +114,9 @@ typedef struct { double x, y, px, x0, x1, vx, ph, jaw; int dir; } CjSkel;
 typedef struct { double x, y, px, x0, x1, vx, ang, pang; } CjRoller;
 typedef struct { double x, y, h; int arms; } CjCactus;
 typedef struct { double x, y; char kind[16]; } CjDeco;
+/* 2-2: crocodiles floating to and fro (their back, top, carries him); eagles swooping along a zigzag */
+typedef struct { double x, px, y, top, x0, x1, vx, ph; int dir; } CjCroc;
+typedef struct { double x, y, px, py, x0, x1, vx, base, amp, per, ph; int dir; } CjEagle;
 /* wide levels: the camera (x: the left edge of the screen in the level) follows him, or moves on at speed */
 typedef struct { double x, px, y, py, speed, delay, max, min; int on, follow; } CjCam;
 typedef struct { double fx, fy, ux, uy, tip_x, tip_y; } CjFork;
@@ -123,7 +135,7 @@ typedef enum {
     CJ_DIE_NONE, CJ_DIE_FALL, CJ_DIE_LAVA, CJ_DIE_SPEAR, CJ_DIE_TILE,
     CJ_DIE_PIT, CJ_DIE_STAKES, CJ_DIE_SPIKE,
     CJ_DIE_GHOST, CJ_DIE_BAT, CJ_DIE_BULLET, CJ_DIE_BOSS,
-    CJ_DIE_SKELETON, CJ_DIE_ROLLER, CJ_DIE_CACTUS, CJ_DIE_CRUSH,
+    CJ_DIE_SKELETON, CJ_DIE_ROLLER, CJ_DIE_CACTUS, CJ_DIE_CRUSH, CJ_DIE_WATER, CJ_DIE_EAGLE,
     CJ_DIE_NUKE                 /* level 2: the blast at the end of the countdown (never from the physics) */
 } CjDeath;
 
@@ -185,6 +197,12 @@ typedef struct {
     int ncacti;
     CjDeco decos[CJ_MAX_DECOS];
     int ndecos;
+    CjCroc crocs[CJ_MAX_CROCS];
+    int ncrocs;
+    CjEagle eagles[CJ_MAX_EAGLES];
+    int neagles;
+    int has_water;
+    double water;       /* the surface of the river (2-2) */
 } CjWorld;
 
 extern unsigned char CJ_SOLID[128], CJ_KILL[128], CJ_VIS[128];

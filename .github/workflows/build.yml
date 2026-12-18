@@ -16,8 +16,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-22.04
-            name: Linux
           - os: windows-latest
             name: Windows
     runs-on: ${{ matrix.os }}
@@ -84,7 +82,7 @@ jobs:
           tag="$prefix${SHA:0:7}"
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --prerelease --target "$SHA" \
             --title "Build: $BRANCH (${SHA:0:7})" \
-            --notes "Windows and Linux builds of $BRANCH. Each file appears when its build is done. See README.txt inside." || true
+            --notes "Windows build of $BRANCH. Each file appears when its build is done. See README.txt inside." || true
           gh release upload "$tag" out/* --repo "$GITHUB_REPOSITORY" --clobber
           for old in $(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName'); do
             case "$old" in "$prefix"*) [ "$old" != "$tag" ] && gh release delete "$old" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true ;; esac
