@@ -25,6 +25,7 @@ typedef struct {
     CjPoseKind pose;
     double hang;              /* POSE_LIMP: how far his limbs hang towards the ground */
     int one_hand;             /* POSE_HANG: the back hand has let go of the ledge */
+    int headless;             /* the head is gone: the cut of the neck shows above the scarf */
 } CjExplorerPose;
 
 void vis_reset(CjVis *v);

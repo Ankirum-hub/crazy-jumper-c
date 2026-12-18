@@ -55,6 +55,14 @@ void fx_update(CjFx *f, double dt) {
         d = exp(-p->drag * dt);
         p->vx *= d; p->vy *= d; p->vy += p->g * dt;
         p->x += p->vx * dt; p->y += p->vy * dt; p->rot += p->vr * dt;
+        if (p->kind == FX_DROP && p->stain && p->vy > 0 && f->solid) { /* blood: a drop that lands leaves a stain */
+            int tx = (int)floor(p->x / 16), ty = (int)floor(p->y / 16);
+            if (f->solid(f->solid_ctx, tx, ty)) {
+                p->kind = FX_STAIN; p->y = ty * 16; p->vx = p->vy = p->g = p->vr = 0; p->stain = 0; p->t = 0; p->life = 30;
+                p->size *= 1.4 + cj_rand() * 0.6;
+                continue;
+            }
+        }
         if (p->floor > 0 && p->y >= p->floor) { /* pieces that land and bounce */
             double f = exp(-7 * dt);
             p->y = p->floor;
@@ -104,8 +112,17 @@ void fx_draw(const CjFx *f) {
             draw_poly(q, 4, col_alpha(p->color, fmin(1, a * 1.6)), 0);
             break;
         }
+        case FX_DROP:
+            draw_ellipse(p->x, p->y, p->size * 0.85, p->size * 1.15, col_alpha(p->color, fmin(1, a * 3)), 0);
+            break;
+        case FX_STAIN: {
+            double s = p->size * fmin(1, 0.35 + p->t * 7), al = fmin(1, a * 4) * 0.92;
+            draw_ellipse(p->x, p->y - 0.3, s * 1.8, s * 0.5, col_alpha(0x8e0c1fff, al), 0);
+            draw_ellipse(p->x - s * 0.5, p->y - 0.6, s * 0.5, s * 0.14, col_alpha(0xff828cff, 0.35 * al), 0);
+            break;
+        }
         case FX_PART:
-            spr_draw_ex(spr("death", p->part), p->x, p->y, p->rot, p->flip < 0 ? -1 : 1, 1, col_alpha(0xffffffff, fmin(1, a * 6)), 0);
+            spr_draw_ex(strcmp(p->part, "hat") == 0 ? spr("explorer", "hat_safari") : spr("death", p->part), p->x, p->y, p->rot, p->flip < 0 ? -1 : 1, 1, col_alpha(0xffffffff, fmin(1, a * 6)), 0);
             break;
         case FX_HAT:
             spr_draw_ex(spr("explorer", "hat_safari"), p->x, p->y, p->rot, p->flip < 0 ? -1 : 1, 1, col_alpha(0xffffffff, fmin(1, a * 3)), 0);

@@ -96,6 +96,8 @@ void game_go(CjGame *g, const char *id, int restart, int fast, double at_x, doub
     ir->pages = NULL; ir->npages = 0;
 }
 
+static int fx_solid(const void *w, int tx, int ty) { return solid_at((const CjWorld *)w, tx, ty); }
+
 void game_init(CjGame *g, const char *start) {
     memset(g, 0, sizeof *g);
     input_init(&g->input);
@@ -105,6 +107,7 @@ void game_init(CjGame *g, const char *start) {
     font_load(&g->font_text, "text");
     g->font_text.fallback = &g->font_display; /* its arrows */
     fx_set_font(&g->font_display);
+    g->fx.solid = fx_solid; g->fx.solid_ctx = &g->world; /* blood stains the ground */
     g->hover = -1;
     sfx_init();
     sfx_settings(g->save.muted, g->save.volume);

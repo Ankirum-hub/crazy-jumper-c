@@ -50,6 +50,7 @@ void sfx_play(const char *name) { start(name, 1, 0); }
 
 void sfx_play_k(const char *name, double k) {
     if (strcmp(name, "land") == 0) k = (0.05 + 0.2 * k) / 0.25; /* noise(0.09, 0.05 + 0.2 * k, ...), recorded with k = 1 */
+    else if (strcmp(name, "tok") == 0) k = (0.12 + 0.16 * k) / 0.28; /* tone(..., 0.12 + 0.16 * k) and its click */
     start(name, k, 0);
 }
 

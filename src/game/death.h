@@ -7,7 +7,9 @@
 #include "fx.h"
 #include "world.h"
 
-typedef enum { DX_NONE, DX_MELT, DX_BURN, DX_SOUL, DX_DRAIN, DX_PIT } CjDxKind;
+typedef enum { DX_NONE, DX_MELT, DX_BURN, DX_SOUL, DX_DRAIN, DX_PIT, DX_STAKES, DX_SPIKE, DX_BEHEAD } CjDxKind;
+
+#define CJ_DX_STAKES 48
 
 /* the hat: on his head, flying off, then floating (melt); falling onto the ash (burn) */
 typedef struct {
@@ -33,6 +35,14 @@ typedef struct CjDx {
     /* pit: the hole (x0..x1 under top), where he hangs */
     double x0, x1, top, from_x, from_y, hx, hy, fall_v, fall_y;
     int grabbed, slipped;
+    /* stakes (level 8): the ones shooting out of the trap's open faces, the one through him, where he goes */
+    struct { double x, y, a, len, w, delay; } stakes[CJ_DX_STAKES];
+    int nstakes, best, spike;
+    double to_x, to_y, drip_t;
+    /* behead (the cemetery fence, the spear tiles): the head flying off; the body down at down_t */
+    struct { double x, y, vx, vy, rot, vr, r, land_t; int ground, bounces; } head;
+    int down;
+    double down_t;
     int has_hat;
     CjDxHat hat;
     int rumble;                 /* the player's vibration setting */

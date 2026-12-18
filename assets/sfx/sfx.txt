@@ -9,6 +9,7 @@ burn 0.17743
 burp 0.36329
 burst 0.42879
 chain 0.92150
+chomp 0.20897
 click 0.04487
 clunk 0.37425
 creak 0.04918
@@ -55,6 +56,7 @@ suitup 0.16466
 swoosh 0.06495
 thrust 0.31566
 thud 0.39911
+tok 0.26977
 valve 0.30360
 whistle 0.14868
 win 0.11983

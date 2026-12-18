@@ -670,7 +670,7 @@ void world_step(CjWorld *w, const CjPlayInput *inp, double dt, CjEvents *ev) {
         int on_point = p->vy >= 0 && overlap(p->x + 3, p->y + p->h - 6, p->w - 6, 6, s->x - 3, s->top - SPIKE_TIP, 6, SPIKE_TIP);
         if (on_top || on_point) {
             CjEvent e = event(CJ_EV_DIE);
-            e.cause = CJ_DIE_SPIKE; e.x = s->x; e.y = s->top;
+            e.cause = CJ_DIE_SPIKE; e.x = s->x; e.y = s->top; e.who = i;
             push(ev, &e);
             return;
         }

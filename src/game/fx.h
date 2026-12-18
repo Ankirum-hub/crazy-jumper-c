@@ -6,7 +6,8 @@
 #include "font.h"
 
 typedef enum { FX_DOT, FX_DUST, FX_SPARK, FX_RING, FX_BUBBLE, FX_SMOKE, FX_PIECE, FX_TEXT, FX_HEART, FX_CONFETTI, FX_RIPPLE,
-               FX_PART, FX_HAT } CjFxKind;   /* a loose bone (death/<part>), the hat knocked off */
+               FX_PART, FX_HAT,  /* a loose bone (death/<part>), the hat knocked off */
+               FX_DROP, FX_STAIN } CjFxKind; /* blood: a drop that leaves a stain where it lands */
 
 typedef struct {
     CjFxKind kind;
@@ -17,6 +18,7 @@ typedef struct {
     char text[8];        /* FX_TEXT */
     const char *part;    /* FX_PART: bone, pelvis, ribs, skull */
     int flip;            /* FX_PART, FX_HAT: -1 mirrored */
+    int stain;           /* FX_DROP: still falling, stains the ground it hits */
 } CjParticle;
 
 #define CJ_MAX_PARTICLES 600
@@ -24,6 +26,9 @@ typedef struct {
 typedef struct {
     CjParticle p[CJ_MAX_PARTICLES];
     int n;
+    /* the level's solid tiles, for the drops that stain (NULL: none) */
+    int (*solid)(const void *ctx, int tx, int ty);
+    const void *solid_ctx;
 } CjFx;
 
 void fx_clear(CjFx *f);

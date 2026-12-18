@@ -631,6 +631,393 @@ static void draw_pit(const CjDx *d, double T) {
     }
 }
 
+/* ---------- blood and stakes (levels 7 and 8) ---------- */
+
+/* bleed(): drops that leave a stain where they land */
+static void bleed(CjFx *fx, double x, double y, int n, double vx, double vy, double spread, double size) {
+    int i;
+    for (i = 0; i < n; i++) {
+        CjParticle *q = part(fx, FX_DROP, x + (R() - 0.5) * 3, y + (R() - 0.5) * 3, vx + (R() - 0.5) * spread, vy + (R() - 0.5) * spread, 0.4, 2.4,
+                             size * (0.65 + R() * 0.7), R() < 0.7 ? 0xc4122cff : 0xe5273fff);
+        if (q) { q->g = 900; q->stain = 1; }
+    }
+}
+
+/* a convex polygon (local x, y pairs) cut to the side x >= a (keep > 0) or x <= a (keep < 0) */
+static int cut(const double *in, int n, double a, int keep, double *out) {
+    int i, m = 0;
+    for (i = 0; i < n; i++) {
+        const double *p = in + i * 2, *q = in + ((i + 1) % n) * 2;
+        int pin = keep > 0 ? p[0] >= a : p[0] <= a, qin = keep > 0 ? q[0] >= a : q[0] <= a;
+        if (pin) { out[m * 2] = p[0]; out[m * 2 + 1] = p[1]; m++; }
+        if (pin != qin) { double k = (a - p[0]) / (q[0] - p[0]); out[m * 2] = a; out[m * 2 + 1] = p[1] + (q[1] - p[1]) * k; m++; }
+    }
+    return m;
+}
+
+/* a local frame along a stake: (bx, by) its base, turned by ang; colour from a callback of the local point */
+typedef struct { double bx, by, c, s; } Frame;
+static void to_world(const Frame *F, double x, double y, float *ox, float *oy) {
+    *ox = (float)(F->bx + x * F->c - y * F->s); *oy = (float)(F->by + x * F->s + y * F->c);
+}
+static void fan(const Frame *F, const double *pts, int n, CjColor (*col)(double x, double y, const void *u), const void *u, int flags) {
+    CjVertex v[16];
+    int idx[42], i, k = 0;
+    if (n < 3) return;
+    for (i = 0; i < n && i < 16; i++) { to_world(F, pts[i * 2], pts[i * 2 + 1], &v[i].x, &v[i].y); v[i].color = col(pts[i * 2], pts[i * 2 + 1], u); v[i].u = v[i].v = 0; }
+    for (i = 1; i + 1 < n && i < 15; i++) { idx[k++] = 0; idx[k++] = i; idx[k++] = i + 1; }
+    plat_draw_triangles(-1, v, n, idx, k, flags);
+}
+static void line_local(const Frame *F, double x0, double y0, double x1, double y1, double w, CjColor c) {
+    double p[4];
+    float a, b;
+    to_world(F, x0, y0, &a, &b); p[0] = a; p[1] = b;
+    to_world(F, x1, y1, &a, &b); p[2] = a; p[3] = b;
+    draw_polyline(p, 2, w, c, 0);
+}
+
+/* the wood across the stake: light on top, dark underneath (a gradient over its width w) */
+static CjColor wood(double x, double y, const void *u) {
+    double w = *(const double *)u, k = y / (w / 2);
+    (void)x;
+    return k < 0 ? col_mix(0xb98049ff, 0xe6bb80ff, -k) : col_mix(0xb98049ff, 0x7a4e27ff, k);
+}
+static CjColor flat(double x, double y, const void *u) { (void)x; (void)y; return *(const CjColor *)u; }
+
+/* drawStake: a sharpened stake from (bx, by) along ang, len long, w thick; from > 0: only beyond that distance */
+static void stake(double bx, double by, double ang, double len, double w, double from) {
+    Frame F;
+    double tip, sh, up[8], lo[8], o[2 * 12], shape[10];
+    int n, i;
+    CjColor hi = col_alpha(0xffebc3ff, 0.6);
+    if (len < 0.5) return;
+    F.bx = bx; F.by = by; F.c = cos(ang); F.s = sin(ang);
+    tip = fmin(len, w * 2); sh = len - tip;
+    up[0] = -3; up[1] = -w / 2; up[2] = sh; up[3] = -w / 2; up[4] = len; up[5] = 0; up[6] = -3; up[7] = 0;
+    lo[0] = -3; lo[1] = 0; lo[2] = len; lo[3] = 0; lo[4] = sh; lo[5] = w / 2; lo[6] = -3; lo[7] = w / 2;
+    n = cut(up, 4, from > 0 ? from : -3, 1, o); fan(&F, o, n, wood, &w, 0);
+    n = cut(lo, 4, from > 0 ? from : -3, 1, o); fan(&F, o, n, wood, &w, 0);
+    shape[0] = -3; shape[1] = -w / 2; shape[2] = sh; shape[3] = -w / 2; shape[4] = len; shape[5] = 0; shape[6] = sh; shape[7] = w / 2; shape[8] = -3; shape[9] = w / 2;
+    n = cut(shape, 5, from > 0 ? from : -3, 1, o);
+    for (i = 0; i < n; i++) { /* the outline, but not across the cut */
+        const double *p = o + i * 2, *q = o + ((i + 1) % n) * 2;
+        if (from > 0 && fabs(p[0] - from) < 1e-6 && fabs(q[0] - from) < 1e-6) continue;
+        if (from <= 0 && p[0] == -3 && q[0] == -3) continue;
+        line_local(&F, p[0], p[1], q[0], q[1], 1, 0x3a2311ff);
+    }
+    { double t[6] = {sh, -w / 2 + 0.5, len - 0.6, 0, sh, w / 2 - 0.5}; /* the sharpened point's light face */
+      n = cut(t, 3, from > 0 ? from : -3, 1, o); fan(&F, o, n, flat, &hi, 0); }
+    if (from <= 0) { /* the grain */
+        line_local(&F, 0, -w * 0.18, sh * 0.85, -w * 0.12, 0.6, col_alpha(0x46280fff, 0.45));
+        line_local(&F, 2, w * 0.2, sh * 0.6, w * 0.17, 0.6, col_alpha(0x46280fff, 0.45));
+    }
+}
+
+/* stakeBlood: the stake soaked from pt to the point; streaks run from run0 back towards the base over runL */
+typedef struct { double a, b; } Span;
+static CjColor soak(double x, double y, const void *u) {
+    const Span *s = u;
+    double k = (x - s->a) / (s->b - s->a);
+    (void)y;
+    if (k < 0.3) return col_mix(CJ_RGBA(150, 12, 32, 0), col_alpha(CJ_RGBA(165, 14, 36, 255), 0.85), k / 0.3);
+    return col_mix(col_alpha(CJ_RGBA(165, 14, 36, 255), 0.85), col_alpha(CJ_RGBA(120, 8, 26, 255), 0.95), (k - 0.3) / 0.7);
+}
+static void stake_blood(double bx, double by, double ang, double len, double w, double pt, double run0, double runL) {
+    Frame F;
+    double tip, sh, shape[10], a[2 * 12], b[2 * 12];
+    int n;
+    if (len < 1) return;
+    F.bx = bx; F.by = by; F.c = cos(ang); F.s = sin(ang);
+    tip = fmin(len, w * 2); sh = len - tip;
+    shape[0] = -3; shape[1] = -w / 2; shape[2] = sh; shape[3] = -w / 2; shape[4] = len; shape[5] = 0; shape[6] = sh; shape[7] = w / 2; shape[8] = -3; shape[9] = w / 2;
+    if (pt < len) {
+        Span s;
+        double mid;
+        s.a = pt; s.b = len; mid = pt + 0.3 * (len - pt);
+        n = cut(shape, 5, pt, 1, a); n = cut(a, n, mid, -1, b); fan(&F, b, n, soak, &s, 0);
+        n = cut(shape, 5, mid, 1, a); fan(&F, a, n, soak, &s, 0);
+        if (len - pt - 7 > 0) { /* wet shine */
+            CjColor c = col_alpha(0xff96a0ff, 0.5);
+            double r[8] = {pt + 3, -w * 0.3, len - 4, -w * 0.3, len - 4, -w * 0.3 + 0.6, pt + 3, -w * 0.3 + 0.6};
+            n = cut(r, 4, -1e9, 1, a); fan(&F, a, n, flat, &c, 0);
+        }
+    }
+    if (runL > 0) {
+        static const double RUN[3][3] = {{0.12, 1.5, 1}, {-0.22, 1, 0.7}, {0.32, 0.8, 0.45}};
+        int i;
+        for (i = 0; i < 3; i++) {
+            double yy = w * RUN[i][0], lw = RUN[i][1], L = runL * RUN[i][2], end;
+            float ex, ey;
+            if (L < 0.5) continue;
+            end = fmax(-2, run0 - L);
+            line_local(&F, run0, yy, end, yy, lw, col_alpha(CJ_RGBA(150, 12, 32, 255), 0.9));
+            to_world(&F, end, yy, &ex, &ey);
+            draw_ellipse(ex, ey, lw * 0.9, lw * 0.9, col_alpha(CJ_RGBA(150, 12, 32, 255), 0.95), 0);
+        }
+    }
+}
+
+/* drawDizzy: three stars circling over his head */
+static void dizzy(double cx, double cy, double t) {
+    int i, k;
+    for (i = 0; i < 3; i++) {
+        double a = t * 6 + i * CJ_TAU / 3, x = cx + cos(a) * 12, y = cy + sin(a) * 3.5, s = 2.6 + sin(a) * 0.6, p[2 * 12];
+        p[0] = x; p[1] = y;
+        for (k = 0; k <= 10; k++) { double r = k % 2 ? s * 0.45 : s, b = k / 10.0 * CJ_TAU - CJ_PI / 2; p[(k + 1) * 2] = x + cos(b) * r; p[(k + 1) * 2 + 1] = y + sin(b) * r; }
+        draw_poly(p, 12, 0xffd23fff, 0);
+        draw_polyline(p + 2, 11, 1, 0x3a1630ff, 0);
+    }
+}
+
+/* ---------- level 8's raised traps: stakes shoot out of the face he touched and run him through ---------- */
+
+#define STAKES_OUT 0.08
+#define STAKES_END 1.6
+#define SPIKE_SINK 0.24
+#define SPIKE_DIZZY 0.4
+#define SPIKE_END 1.8
+#define SPIKE_TIP 12
+
+static void start_stakes(CjDx *d, CjWorld *w, CjFx *fx, CjPlayer *p, const CjEvent *e) {
+    int dx = e->side == 'L' ? -1 : e->side == 'R' ? 1 : 0, dy = e->side == 'U' ? -1 : e->side == 'D' ? 1 : 0, i, j;
+    double ang = atan2(dy, dx), cx = p->x + p->w / 2, cy = p->y + p->h - 12, bd = 1e18;
+    static short cells[CJ_MAX_CELLS][2];
+    static unsigned char seen[CJ_ROWS * CJ_MAX_COLS];
+    int nc = 0, top = 0, code = tile_code(w, e->tx, e->ty);
+    d->kind = DX_STAKES;
+    /* the trap's blocks: those of its code joined to the one he touched (tileGroup) */
+    memset(seen, 0, sizeof seen);
+    cells[0][0] = (short)e->tx; cells[0][1] = (short)e->ty; seen[e->ty * w->cols + e->tx] = 1; top = 1;
+    while (nc < top) {
+        static const int N[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        int tx = cells[nc][0], ty = cells[nc][1];
+        nc++;
+        for (j = 0; j < 4; j++) {
+            int nx = tx + N[j][0], ny = ty + N[j][1];
+            if (nx < 0 || nx >= w->cols || ny < 0 || ny >= CJ_ROWS || seen[ny * w->cols + nx] || tile_code(w, nx, ny) != code || top >= CJ_MAX_CELLS) continue;
+            seen[ny * w->cols + nx] = 1; cells[top][0] = (short)nx; cells[top][1] = (short)ny; top++;
+        }
+    }
+    for (i = 0; i < nc; i++) {
+        int tx = cells[i][0], ty = cells[i][1], nx = tx + dx, ny = ty + dy;
+        if ((nx >= 0 && nx < w->cols && ny >= 0 && ny < CJ_ROWS && seen[ny * w->cols + nx]) || solid_at(w, nx, ny)) continue; /* open faces only */
+        for (j = 0; j < 2 && d->nstakes < CJ_DX_STAKES; j++) {
+            double off = j ? 11.5 : 4.5;
+            d->stakes[d->nstakes].x = dx ? tx * TILE + (dx > 0 ? TILE : 0) : tx * TILE + off;
+            d->stakes[d->nstakes].y = dy ? ty * TILE + (dy > 0 ? TILE : 0) : ty * TILE + off;
+            d->stakes[d->nstakes].a = ang + (R() - 0.5) * 0.16; d->stakes[d->nstakes].len = 25 + R() * 6;
+            d->stakes[d->nstakes].w = 4.6 + R() * 0.8; d->stakes[d->nstakes].delay = R() * 0.04;
+            d->nstakes++;
+        }
+    }
+    if (!d->nstakes) {
+        d->stakes[0].x = e->tx * TILE + 8 + dx * 8; d->stakes[0].y = e->ty * TILE + 8 + dy * 8;
+        d->stakes[0].a = ang; d->stakes[0].len = 28; d->stakes[0].w = 5; d->stakes[0].delay = 0;
+        d->nstakes = 1;
+    }
+    for (i = 0; i < d->nstakes; i++) { /* the one nearest his middle runs him through, the point out of his back */
+        double h = hypot(d->stakes[i].x - cx, d->stakes[i].y - cy);
+        if (h < bd) { bd = h; d->best = i; }
+    }
+    d->stakes[d->best].a = ang; d->stakes[d->best].len = 31; d->stakes[d->best].delay = 0;
+    d->to_x = d->stakes[d->best].x + cos(ang) * (31 - 11); d->to_y = d->stakes[d->best].y + sin(ang) * (31 - 11);
+    if (!dx) d->to_x += 6 * p->facing; /* upright: through the backpack, behind the head */
+    d->from_x = cx; d->from_y = cy; d->drip_t = 0.1;
+    sfx_play("stakes"); sfx_play("splat"); rumble(d, 1, 0.8f, 260); d->shake = 5;
+    bleed(fx, cx, cy, 20, cos(ang) * 110, sin(ang) * 110 - 90, 200, 1.3); /* a spurt where it goes in */
+    for (i = 0; i < d->nstakes; i++)
+        for (j = 0; j < 2; j++) {
+            CjParticle *q = part(fx, FX_PIECE, d->stakes[i].x, d->stakes[i].y, cos(ang) * (50 + R() * 90) + (R() - 0.5) * 70, sin(ang) * (50 + R() * 90) - R() * 60,
+                                 1, 0.5 + R() * 0.3, 1.4 + R() * 1.6, R() < 0.5 ? 0xc48a4fff : 0x8a5a2eff);
+            if (q) { q->g = 700; q->vr = (R() - 0.5) * 16; }
+        }
+}
+
+static void update_stakes(CjDx *d, CjFx *fx, double dt) {
+    if ((d->drip_t -= dt) <= 0 && d->t < STAKES_END - 0.2) { /* drips from the body */
+        double k = fmin(1, d->t / STAKES_OUT);
+        d->drip_t = 0.1 + R() * 0.16;
+        bleed(fx, d->from_x + (d->to_x - d->from_x) * k + (R() - 0.5) * 8, d->from_y + (d->to_y - d->from_y) * k + 10, 1, 0, 20, 30, 1.1);
+    }
+    d->at_x = d->to_x; d->at_y = d->to_y;
+}
+
+static double stake_out(const CjDx *d, int i) { double k = clamp01((d->t - d->stakes[i].delay) / STAKES_OUT); return 1 - pow(1 - k, 3); }
+
+static void draw_stakes(const CjDx *d, double T) {
+    int i, up;
+    double m = stake_out(d, d->best), x = d->from_x + (d->to_x - d->from_x) * m, y = d->from_y + (d->to_y - d->from_y) * m;
+    double ba = d->stakes[d->best].a, bl = d->stakes[d->best].len, bw = d->stakes[d->best].w, bx = d->stakes[d->best].x, by = d->stakes[d->best].y;
+    CjExplorerPose o = dx_pose(d, T);
+    for (i = 0; i < d->nstakes; i++) stake(d->stakes[i].x, d->stakes[i].y, d->stakes[i].a, d->stakes[i].len * stake_out(d, i), d->stakes[i].w, 0);
+    o.pose = d->t < 0.06 ? POSE_SHOCK : POSE_LIMP;
+    draw_explorer(x, y + 12, &o);
+    stake(bx, by, ba, bl * m, bw, bl - 9); /* the point sticking out of him */
+    up = sin(ba) < -0.5; /* pointing up: the blood runs down the wood to the trap */
+    stake_blood(bx, by, ba, bl * m, bw, bl * m - 10, up ? bl * m - 18 : 0, up ? fmax(0, (d->t - 0.12) * 55) : 0);
+    if (d->t > 0.35) dizzy(x + d->facing, y - 22, T);
+}
+
+/* ---------- level 7: dropping onto the stake with the skull ---------- */
+
+static void start_spike(CjDx *d, CjWorld *w, CjFx *fx, CjPlayer *p, int si) {
+    const CjSpike *s;
+    int i;
+    if (si < 0 || si >= w->nspikes) return;
+    s = &w->spikes[si];
+    d->kind = DX_SPIKE; d->spike = si;
+    d->x = s->x + 6 * d->facing; d->from_y = fmin(p->y + p->h, s->top); d->to_y = s->top + 11 - 8; d->drip_t = 0.15;
+    sfx_play("stakes"); sfx_play("splat"); rumble(d, 1, 0.8f, 260); d->shake = 4;
+    bleed(fx, s->x + 2 * d->facing, s->top - 10, 22, 25 * d->facing, -170, 230, 1.3); /* a spurt as the point goes in */
+    for (i = 0; i < 6; i++) {
+        CjParticle *q = part(fx, FX_PIECE, s->x + (R() - 0.5) * 6, s->top - 4, (R() - 0.5) * 160, -60 - R() * 120, 1, 0.5 + R() * 0.3, 2 + R() * 2, R() < 0.5 ? 0xb98049ff : 0xe6bb80ff);
+        if (q) { q->g = 700; q->vr = (R() - 0.5) * 16; }
+    }
+    fx_dust(fx, s->x, s->top, 6, 18, CJ_RGBA(240, 225, 205, 255));
+}
+
+static void update_spike(CjDx *d, CjFx *fx, double dt) {
+    if ((d->drip_t -= dt) <= 0 && d->t > SPIKE_SINK && d->t < SPIKE_END - 0.2) { /* drips off his boots */
+        d->drip_t = 0.12 + R() * 0.18;
+        bleed(fx, d->x + (R() - 0.5) * 6, d->to_y - 1, 1, 0, 15, 25, 1.1);
+    }
+    d->at_x = d->x; d->at_y = d->to_y - 14;
+}
+
+static void draw_spike(const CjDx *d, const CjWorld *w, double T) {
+    const CjSpike *s = &w->spikes[d->spike];
+    double k = 1 - pow(1 - fmin(1, d->t / SPIKE_SINK), 3), fy = d->from_y + (d->to_y - d->from_y) * k, tip = s->top - SPIKE_TIP;
+    double sway = d->t > SPIKE_SINK ? sin((d->t - SPIKE_SINK) * 9) * exp(-(d->t - SPIKE_SINK) * 3) * 0.06 : 0;
+    double len = s->base + 2 - tip, sy = s->top + 11, below = s->base + 2 - (sy + 8), pool = clamp01((d->t - 0.6) / 0.9), run = fmin(9, fmax(0, (d->t - 0.25) * 30));
+    double bx = s->x - 2 * sin(sway), by = s->base + 2 * cos(sway); /* the stake's foot, turned with the sway about (x, base) */
+    CjExplorerPose o = dx_pose(d, T);
+    o.pose = d->t < 0.06 ? POSE_SHOCK : POSE_LIMP;
+    if (layer_begin(&o)) { /* he sways with the stake */
+        plat_layer_end();
+        layer_draw(d->x - 32, fy - 60, 1, 1, sway, s->x - (d->x - 32), s->base - (fy - 60), 1);
+    } else draw_explorer(d->x, fy, &o);
+    stake(bx, by, -CJ_PI / 2 + sway, len, 8, len - 11); /* the point out through the backpack */
+    stake_blood(bx, by, -CJ_PI / 2 + sway, len, 8, len - 11, below, fmin(below, fmax(0, (d->t - 0.45) * 60)));
+    if (pool > 0) { /* a pool spreading at its foot */
+        draw_ellipse(s->x + 0.5, s->base + 0.6, 3 + 8 * pool, 1 + 1.6 * pool, col_alpha(CJ_RGBA(128, 10, 28, 255), 0.9), 0);
+        draw_ellipse(s->x - 2 * pool, s->base, 3 * pool, 0.5 * pool, col_alpha(CJ_RGBA(255, 130, 140, 255), 0.3), 0);
+    }
+    if (run > 0) { /* blood trickling over the skull */
+        double a[4] = {s->x + 2.6, sy - 6.4, s->x + 3.4, sy - 6.4 + run}, b[4] = {s->x - 1.8, sy - 6.8, s->x - 2.4, sy - 6.8 + run * 0.6};
+        CjColor c = col_alpha(CJ_RGBA(160, 14, 36, 255), 0.9);
+        draw_polyline(a, 2, 1.3, c, 0); draw_polyline(b, 2, 1.3, c, 0);
+        draw_ellipse(s->x + 3.4, sy - 6.4 + run, 1, 1.2, col_alpha(CJ_RGBA(160, 14, 36, 255), 0.95), 0);
+    }
+    if (d->t > SPIKE_DIZZY) dizzy(d->x + d->facing, fy - 34, T);
+}
+
+/* ---------- the cemetery fence's spear tips take his head off ---------- */
+
+#define BEHEAD_STIFF 0.32
+#define BEHEAD_STUMBLE 1.45
+#define BEHEAD_END 2.9
+
+static int solid_px(const CjWorld *w, double x, double y) { return solid_at(w, (int)floor(x / TILE), (int)floor(y / TILE)); }
+
+static void neck_drop(CjFx *fx, double x, double y, double vx, double vy, double drag, double life, double size, CjColor c, double g) {
+    CjParticle *q = part(fx, FX_DOT, x, y, vx, vy, drag, life, size, c);
+    if (q) q->g = g;
+}
+
+static void start_behead(CjDx *d, CjWorld *w, CjFx *fx, CjPlayer *p) {
+    static const CjColor SHINE[] = {0xffffffff, 0xcfe8ffff, 0xffe08aff};
+    double cx = p->x + p->w / 2, feet = p->y + p->h, kx = cx, best = 1e9, hx, hy;
+    int tx, ty, i;
+    for (ty = (int)floor(p->y / TILE) - 1; ty <= (int)floor(feet / TILE) + 1; ty++) /* the spear tip that did it: the body goes the other way */
+        for (tx = (int)floor(p->x / TILE) - 1; tx <= (int)floor((p->x + p->w) / TILE) + 1; tx++)
+            if ((tile_code(w, tx, ty) & 127) == 'x') { double e = fabs(tx * TILE + 8 - cx); if (e < best) { best = e; kx = tx * TILE + 8; } }
+    d->kind = DX_BEHEAD;
+    d->side = cx < kx ? -1 : cx > kx ? 1 : -d->facing;
+    d->x = cx; d->y = feet;
+    hx = cx + d->facing; hy = feet - 23.2;
+    d->head.x = hx; d->head.y = hy; d->head.vx = d->side * (85 + R() * 35); d->head.vy = -320 - R() * 40; d->head.vr = d->side * (8 + R() * 4); d->head.r = 6.6;
+    sfx_play("shing"); sfx_play("pop"); rumble(d, 0.5f, 0.3f, 160); d->shake = 3;
+    d->flash = 0.3; d->flash_col = 0xffffffff;
+    text(fx, "SHING!", cx, p->y - 18, -45, 1.5, 1, 22, 0xe8f4ffff);
+    fx_sparks(fx, kx, fmin(feet, floor(feet / TILE) * TILE), 10, SHINE, 3, 160, 0.4);
+    for (i = 0; i < 12; i++) neck_drop(fx, hx, hy + 6, (R() - 0.5) * 120 + d->side * 30, -60 - R() * 150, 0.4, 0.5 + R() * 0.4, 1.1 + R(), R() < 0.7 ? 0xcf1530ff : 0xff4b5cff, 900);
+}
+
+static void update_behead(CjDx *d, CjWorld *w, CjFx *fx, double dt) {
+    CjPlayer *p = &w->player;
+    double G = 1150, nx, ny;
+    if (!d->down) {
+        d->acc += dt;
+        while (d->acc >= CJ_DT) {
+            int walk = d->t > BEHEAD_STIFF && p->on_ground, was = p->on_ground; /* blind steps on the ground only; in the air it just drops */
+            CjPlayInput inp;
+            memset(&inp, 0, sizeof inp);
+            if (walk) { inp.left = d->side < 0; inp.right = d->side > 0; }
+            d->acc -= CJ_DT;
+            world_step_player(w, p, &inp, CJ_DT);
+            if (walk && p->on_ground) p->vx = fmax(-72, fmin(72, p->vx)); /* a slow, blind stagger */
+            if (p->on_ground) d->phase += fabs(p->vx) * CJ_DT * 0.085;
+            if (!was && p->on_ground && d->t > 0.05) { fx_dust(fx, p->x + p->w / 2, p->y + p->h, 6, 14, CJ_RGBA(255, 246, 228, 255)); sfx_play_k("land", 0.6); }
+        }
+        d->x = p->x + p->w / 2; d->y = fmin(p->y + p->h, WH + 40);
+        if ((d->t >= BEHEAD_STUMBLE && p->on_ground) || p->y > WH + 40) {
+            d->down = 1; d->down_t = d->t; d->facing = p->facing;
+            sfx_play("thud"); fx_dust(fx, d->x + d->facing * 12, d->y, 10, 24, CJ_RGBA(255, 246, 228, 255)); rumble(d, 0.3f, 0.2f, 120);
+        }
+        if (d->t < 1.1 && R() < dt * 26) /* a little fountain from the neck */
+            neck_drop(fx, d->x + 0.8 * p->facing, d->y - 17.6, (R() - 0.5) * 50, -110 - R() * 90, 0, 0.45 + R() * 0.25, 1 + R() * 0.8, R() < 0.7 ? 0xcf1530ff : 0xff4b5cff, 900);
+    }
+    d->head.vy = fmin(d->head.vy + G * dt, 640);
+    nx = d->head.x + d->head.vx * dt;
+    if (solid_px(w, nx + (d->head.vx > 0 ? 1 : d->head.vx < 0 ? -1 : 0) * d->head.r, d->head.y)) { d->head.vx = -d->head.vx * 0.45; d->head.vr = -d->head.vr * 0.5; nx = d->head.x; }
+    d->head.x = nx;
+    ny = d->head.y + d->head.vy * dt;
+    if (d->head.vy > 0 && solid_px(w, d->head.x, ny + d->head.r)) {
+        d->head.y = floor((ny + d->head.r) / TILE) * TILE - d->head.r;
+        if (d->head.vy > 120) {
+            double v = d->head.vy;
+            d->head.vy = -v * 0.42; d->head.vx *= 0.7; d->head.vr = d->head.vx / d->head.r; d->head.bounces++;
+            sfx_play_k("tok", fmin(1, v / 500)); fx_dust(fx, d->head.x, d->head.y + d->head.r, 3, 8, CJ_RGBA(255, 246, 228, 255));
+        } else { d->head.vy = 0; if (!d->head.ground) d->head.land_t = d->t; d->head.ground = 1; }
+    } else if (d->head.vy < 0 && solid_px(w, d->head.x, ny - d->head.r)) d->head.vy = -d->head.vy * 0.3;
+    else { d->head.y = ny; if (d->head.ground && !solid_px(w, d->head.x, d->head.y + d->head.r + 2)) d->head.ground = 0; }
+    if (d->head.ground) { /* slides to a stop and rocks back upright, hat on top */
+        double up = floor(d->head.rot / CJ_TAU + 0.5) * CJ_TAU;
+        d->head.vx *= exp(-dt * 7);
+        d->head.rot += (up - d->head.rot) * fmin(1, dt * 12);
+    } else d->head.rot += d->head.vr * dt;
+    if (!d->head.ground && d->t < 1.2 && R() < dt * 14) neck_drop(fx, d->head.x, d->head.y + 5, d->head.vx * 0.3, 20, 0, 0.4, 1 + R() * 0.6, 0xcf1530ff, 700);
+    d->at_x = d->head.x; d->at_y = d->head.y;
+}
+
+static void draw_behead(const CjDx *d, const CjWorld *w, double T) {
+    const CjPlayer *p = &w->player;
+    CjExplorerPose o = dx_pose(d, T);
+    double c = cos(d->head.rot), s = sin(d->head.rot), f = d->facing;
+    o.facing = p->facing < 0 ? -1 : 1; o.headless = 1; o.pose = d->down ? POSE_SHOCK : POSE_FLAIL; o.on_ground = p->on_ground;
+    o.vx = p->vx; o.vy = p->vy; o.phase = d->phase; o.face = FACE_NORMAL;
+    if (d->down) {
+        double k = fmin(1, (d->t - d->down_t) / 0.28);
+        if (layer_begin(&o)) { plat_layer_end(); layer_draw(d->x - 32, d->y + 0.5 - 60, 1, 1, d->facing * CJ_PI / 2 * k * k, 32, 60, 1); }
+    } else draw_explorer(d->x, d->y + 0.5, &o);
+    { /* the head: the cut under the chin, the face (dead once it has settled), the hat */
+        double lx, ly;
+        const char *face = d->head.ground && d->t - d->head.land_t > 0.25 ? "head_dead" : "head_shock";
+        lx = -0.2 * f; ly = 5.4;
+        draw_ellipse(d->head.x + lx * c - ly * s, d->head.y + lx * s + ly * c, 3.8, 1.7, 0xb5322eff, 0);
+        draw_ellipse_line(d->head.x + lx * c - ly * s, d->head.y + lx * s + ly * c, 3.8, 1.7, 1.2, OL);
+        lx = -1 * f; ly = 0;
+        spr_draw_ex(spr("explorer", face), d->head.x + lx * c - ly * s, d->head.y + lx * s + ly * c, d->head.rot, f, 1, 0xffffffff, 0);
+        lx = 0.2 * f; ly = -3.8;
+        spr_draw_ex(spr("explorer", "hat_safari"), d->head.x + lx * c - ly * s, d->head.y + lx * s + ly * c, d->head.rot, f, 1, 0xffffffff, 0);
+    }
+    if (d->t < 0.2) { /* the flash of the cut across the neck */
+        double k = d->t / 0.2, nx = d->x + 0.8 * d->facing, ny = d->y - 17.6, l[4];
+        l[0] = nx - 22 * d->side; l[1] = ny + 6; l[2] = nx + 22 * d->side; l[3] = ny - 6;
+        draw_polyline(l, 2, 2.6 * (1 - k) + 0.6, col_alpha(0xebf5ffff, 1 - k), CJ_BLEND_ADD);
+    }
+}
+
 /* ---------- the scene ---------- */
 
 int dx_start(CjDx *d, CjWorld *w, CjFx *fx, const CjEvent *e, int rumble_on) {
@@ -646,6 +1033,9 @@ int dx_start(CjDx *d, CjWorld *w, CjFx *fx, const CjEvent *e, int rumble_on) {
     case CJ_DIE_GHOST: start_soul(d, w, fx, p, e->who); break;
     case CJ_DIE_BAT: start_drain(d, w, fx, p, e->who); break;
     case CJ_DIE_PIT: start_pit(d, w, p, e->crumble); break;
+    case CJ_DIE_STAKES: start_stakes(d, w, fx, p, e); break;
+    case CJ_DIE_SPIKE: start_spike(d, w, fx, p, e->who); break;
+    case CJ_DIE_SPEAR: start_behead(d, w, fx, p); break;
     default: break;
     }
     if (d->kind != DX_NONE) p->dead = 1;
@@ -662,6 +1052,9 @@ int dx_update(CjDx *d, CjWorld *w, CjFx *fx, double dt) {
     case DX_SOUL: update_soul(d, w, fx, dt); end = SOUL_END; break;
     case DX_DRAIN: update_drain(d, w, fx, dt); end = DRAIN_END; break;
     case DX_PIT: update_pit(d, fx, dt); end = PIT_END; break;
+    case DX_STAKES: update_stakes(d, fx, dt); end = STAKES_END; break;
+    case DX_SPIKE: update_spike(d, fx, dt); end = SPIKE_END; break;
+    case DX_BEHEAD: update_behead(d, w, fx, dt); end = BEHEAD_END; break;
     default: break;
     }
     if (d->t >= end) { d->done = 1; return 1; }
@@ -675,6 +1068,9 @@ void dx_draw(const CjDx *d, const CjWorld *w, double t) {
     case DX_SOUL: draw_soul(d, w, t); break;
     case DX_DRAIN: draw_drain(d, w, t); break;
     case DX_PIT: draw_pit(d, t); break;
+    case DX_STAKES: draw_stakes(d, t); break;
+    case DX_SPIKE: draw_spike(d, w, t); break;
+    case DX_BEHEAD: draw_behead(d, w, t); break;
     default: break;
     }
 }

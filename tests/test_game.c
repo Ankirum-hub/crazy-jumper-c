@@ -136,9 +136,12 @@ int main(void) {
             {"L3", 512, 344, DX_SOUL, 3.45, "soul"},     /* a ghost */
             {"L9", 312, 432, DX_DRAIN, 3.35, "screech"}, /* the bat (woken by hand) */
             {"L8", 330, 432, DX_PIT, 2.1, NULL},         /* a floor trap gives way */
+            {"L8", 244, 0, DX_STAKES, 1.6, "stakes"},    /* stepping onto a raised trap (y: set below) */
+            {"L7", 0, 0, DX_SPIKE, 1.8, "splat"},        /* dropping onto the stake with the skull */
+            {"C1", 472, 96, DX_BEHEAD, 2.9, "shing"},    /* the fence's spear tips */
         };
         int k;
-        for (k = 0; k < 5; k++) {
+        for (k = 0; k < 8; k++) {
             double t = 0;
             game_goto(&g, S[k].id);
             g.world.player.x = g.world.player.px = S[k].x;
@@ -146,6 +149,11 @@ int main(void) {
             g.world.player.grace = 0;
             if (S[k].kind == DX_DRAIN) { g.world.nbullets = 0; g.world.bats[0].state = CJ_BAT_DIVE; g.world.bats[0].x = S[k].x + 6; g.world.bats[0].y = S[k].y + 10; }
             if (S[k].kind == DX_BURN) g.world.bullets[0].x = S[k].x + 6, g.world.bullets[0].y = S[k].y + 16;
+            if (S[k].kind == DX_STAKES) g.world.player.y = g.world.player.py = 432 - g.world.player.h - 2;
+            if (S[k].kind == DX_SPIKE) {
+                g.world.player.x = g.world.player.px = g.world.spikes[0].x - g.world.player.w / 2;
+                g.world.player.y = g.world.player.py = g.world.spikes[0].top - 12 - g.world.player.h - 4;
+            }
             while (g.state != CJ_GS_DYING && t < 5) { run(0.05); t += 0.05; }
             CHECK(g.state == CJ_GS_DYING && g.dx.kind == S[k].kind && g.world.player.dead);
             if (S[k].sound) {
